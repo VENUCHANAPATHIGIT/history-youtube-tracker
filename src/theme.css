@@ -308,3 +308,23 @@ select:hover,
 textarea:hover {
   border-color: #4a6178;
 }
+
+/* Animation ledger: richer production cards and compact paired status panels */
+.animation-topic-tile {
+  position: relative;
+  isolation: isolate;
+}
+.animation-topic-tile::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  border-radius: 12px 0 0 12px;
+  background: linear-gradient(180deg, #C9A54B, #5C8A80);
+  opacity: .9;
+  pointer-events: none;
+}
+.animation-topic-tile:hover {
+  border-color: rgba(201, 165, 75, .7) !important;
+  box-shadow: 0 16px 34px rgba(0,0,0,.34), 0 0 0 1px rgba(201,165,75,.16) !important;
+}

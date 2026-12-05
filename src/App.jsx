@@ -192,6 +192,8 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
   const [phasesSidebarOpen, setPhasesSidebarOpen] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(true);
   const [trackerDetail, setTrackerDetail] = useState(null); // {type:"phase",n} | {type:"all"|"done"|"progress"}
+  const [bulkTopicText, setBulkTopicText] = useState("");
+  const [bulkTopicMessage, setBulkTopicMessage] = useState("");
 
   useEffect(() => {
     if (focusTopicId) {
@@ -292,6 +294,28 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
         ...s.topics,
       ],
     }));
+  };
+
+  const addBulkTopics = () => {
+    const names = [...new Set(bulkTopicText.split(/\r?\n/).map((name) => name.trim()).filter(Boolean))];
+    if (!names.length) { setBulkTopicMessage("Paste at least one topic name, one per line."); return; }
+    const existing = new Set(state.topics.map((t) => (t.name || "").trim().toLocaleLowerCase()));
+    const fresh = names.filter((name) => !existing.has(name.toLocaleLowerCase()));
+    const duplicates = names.length - fresh.length;
+    if (!fresh.length) { setBulkTopicMessage(`No new topics added. ${duplicates} already exist in your ledger.`); return; }
+    const now = Date.now();
+    const newTopics = fresh.map((name, index) => ({
+      id: `t${now}_${index}_${Math.random().toString(36).slice(2, 7)}`,
+      name,
+      accounts: state.accounts[0] ? [state.accounts[0].id] : [],
+      phases: emptyPhases(), phaseSchema: 2, source: "", claudeChat: "", startDate: "", completionDate: "", uploadedDate: "",
+      completed: false, ytShortCreated: false, ytMetadataCreated: false, ytThumbnailCreated: false, scheduleTime: "",
+      closed: false, uploaded: false, uploadDetails: { link: "", publishDate: "", notes: "" }, notes: "",
+      seo: { title: "", description: "", tags: "", hashtags: "", pinnedComment: "" }, updated: now + index,
+    }));
+    setState((current) => ({ ...current, topics: [...newTopics, ...current.topics] }));
+    setBulkTopicText("");
+    setBulkTopicMessage(`Added ${fresh.length} topic${fresh.length === 1 ? "" : "s"}${duplicates ? ` · skipped ${duplicates} duplicate${duplicates === 1 ? "" : "s"}` : ""}.`);
   };
 
   const removeTopic = (id) => setState((s) => ({ ...s, topics: s.topics.filter((t) => t.id !== id) }));
@@ -491,6 +515,19 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
           </div>
         </div>
 
+        {isAnimation && (
+          <section style={{ background: "linear-gradient(145deg, #1B303D 0%, #172936 100%)", border: "1px solid #385466", borderRadius: 12, padding: 16, marginBottom: 18 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: ".1em", color: "#D9B85D", marginBottom: 6 }}>BULK TOPIC CREATOR</div>
+            <div style={{ fontSize: 12, color: "#9FB0BA", marginBottom: 10 }}>Paste topic names below — one topic per line. Existing topics and duplicates in the pasted list are skipped.</div>
+            <textarea value={bulkTopicText} onChange={(e) => { setBulkTopicText(e.target.value); setBulkTopicMessage(""); }} placeholder={"How Does an Automatic Washing Machine Work?\nHow Does a Refrigerator Work?\nHow Does GPS Work?"} rows={5} style={{ width: "100%", resize: "vertical", boxSizing: "border-box", background: "#101D26", border: "1px solid #3D5969", borderRadius: 8, color: "#E9E1CC", padding: 12, fontSize: 13, lineHeight: 1.6, marginBottom: 10 }} />
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 11, color: "#8FA5B3" }}>{bulkTopicText.split(/\r?\n/).filter((line) => line.trim()).length} topic names entered</span>
+              <button onClick={addBulkTopics} disabled={!bulkTopicText.trim()} style={{ background: "#C9A54B", color: "#17232D", border: "none", borderRadius: 7, padding: "9px 15px", fontWeight: 700, fontSize: 12, cursor: bulkTopicText.trim() ? "pointer" : "not-allowed", opacity: bulkTopicText.trim() ? 1 : .5 }}>＋ Add All Topics</button>
+            </div>
+            {bulkTopicMessage && <div role="status" style={{ fontSize: 12, color: "#9FD3A8", marginTop: 10 }}>{bulkTopicMessage}</div>}
+          </section>
+        )}
+
         <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: 20, alignItems: "center", background: "#1D2E3B", border: "1px solid #2C4053", borderRadius: 8, padding: 16, marginBottom: 24 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
             <div
@@ -636,6 +673,8 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
         </div>
           )}
         </div>
+
+
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, gap: 8, flexWrap: "wrap" }}>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
