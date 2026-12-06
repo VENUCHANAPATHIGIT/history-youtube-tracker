@@ -244,6 +244,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusTopicId]);
   const [uploadModalTopicId, setUploadModalTopicId] = useState(null);
+  const [activeTopicDrawerId, setActiveTopicDrawerId] = useState(null);
   const [saveState, setSaveState] = useState("synced");
   const [syncFlash, setSyncFlash] = useState("");
   const saveTimer = useRef(null);
@@ -636,14 +637,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
   const chip = (label, on) => (
     <span key={label} style={{ fontSize: 10, padding: "2px 7px", borderRadius: 999, border: `1px solid ${on ? "#4C9A5B" : "#33475A"}`, color: on ? "#4C9A5B" : "#6B7D8C" }}>{label}</span>
   );
-  const openTopicCard = (id) => {
-    setBoardView("list");
-    setFilterAccount("all");
-    setFilterCompleted("all");
-    setFilterUploaded("all");
-    setFilterTopic(id);
-    setTimeout(() => document.getElementById("topics-grid")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
-  };
+  const openTopicCard = (id) => setActiveTopicDrawerId(id);
 
   return (
     <div style={{ minHeight: "100vh", background: "radial-gradient(1200px 600px at 10% -10%, #1a2c3a 0%, #14212B 55%), #14212B", color: "#E9E1CC", fontFamily: "'Inter', sans-serif", padding: `24px 16px 60px ${phasesSidebarOpen ? 220 : 60}px` }}>
@@ -1160,6 +1154,74 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
         </div>
         )}
       </div>
+
+      {isAnimation && activeTopicDrawerId && (() => {
+        const topic = state.topics.find((item) => item.id === activeTopicDrawerId);
+        if (!topic) return null;
+        const completedPhases = PHASES.filter((phase) => ["done", "skipped"].includes(topic.phases?.[phase.n] || "pending")).length;
+        const current = currentPhaseOf(topic);
+        const accounts = state.accounts || [];
+        return (
+          <div className="topic-drawer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setActiveTopicDrawerId(null); }}>
+            <aside className="topic-detail-drawer" role="dialog" aria-modal="true" aria-label={`Topic details: ${topic.name}`}>
+              <header className="topic-drawer-header">
+                <div><span className="topic-drawer-eyebrow">ANIMATION WORKSPACE / TOPIC DETAILS</span><div className="topic-drawer-key">{topic.id}</div></div>
+                <button type="button" className="topic-drawer-close" onClick={() => setActiveTopicDrawerId(null)} aria-label="Close topic details">×</button>
+              </header>
+              <div className="topic-drawer-body">
+                <div className="topic-drawer-title-row">
+                  <input className="topic-drawer-title-input" value={topic.name || ""} onChange={(event) => updateTopic(topic.id, { name: event.target.value })} aria-label="Topic title" />
+                  <span className={`topic-drawer-status ${topic.uploaded ? "is-uploaded" : topic.closed ? "is-closed" : ""}`}>{topic.uploaded ? "UPLOADED" : topic.closed ? "CLOSED" : "IN PROGRESS"}</span>
+                </div>
+                <div className="topic-drawer-progress-card">
+                  <div className="topic-drawer-progress-heading"><strong>Production progress</strong><span>{completedPhases}/{PHASES.length} phases</span></div>
+                  <div className="topic-drawer-progress-track"><span style={{ width: `${(completedPhases / PHASES.length) * 100}%` }} /></div>
+                  <small>{current ? `Current phase: ${current.n}. ${current.label}` : "All production phases completed"}</small>
+                </div>
+                <section className="topic-drawer-section">
+                  <div className="topic-drawer-section-title">PRODUCTION WORKFLOW</div>
+                  <div className="topic-drawer-phases">
+                    {PHASES.map((phase) => {
+                      const status = topic.phases?.[phase.n] || "pending";
+                      return <button key={phase.n} type="button" className={`topic-drawer-phase phase-${status}`} onClick={() => togglePhase(topic, phase.n)} title="Click to update phase status">
+                        <span className="topic-drawer-phase-number">{status === "done" ? "✓" : status === "skipped" ? "–" : phase.n}</span>
+                        <span className="topic-drawer-phase-label">{phase.label}</span>
+                        <span className="topic-drawer-phase-state">{status}</span>
+                      </button>;
+                    })}
+                  </div>
+                  {phaseValidationMessage && <div className="topic-drawer-hint">{phaseValidationMessage}</div>}
+                </section>
+                <section className="topic-drawer-section">
+                  <div className="topic-drawer-section-title">SCHEDULE</div>
+                  <div className="topic-drawer-field-grid">
+                    <label>Start date<input type="date" value={topic.startDate || ""} onChange={(event) => updateTopic(topic.id, { startDate: event.target.value })}/></label>
+                    <label>Target date<input type="date" value={topic.completionDate || ""} onChange={(event) => updateTopic(topic.id, { completionDate: event.target.value })}/></label>
+                  </div>
+                </section>
+                <section className="topic-drawer-section">
+                  <div className="topic-drawer-section-title">CHANNEL ACCOUNTS</div>
+                  <div className="topic-drawer-accounts">{accounts.map((account) => <label key={account.id}><input type="checkbox" checked={(topic.accounts || []).includes(account.id)} onChange={() => toggleTopicAccount(topic.id, account.id)}/><span>{account.name}</span></label>)}</div>
+                  {!(topic.accounts || []).length && <small className="topic-drawer-muted">No account assigned</small>}
+                </section>
+                <section className="topic-drawer-section">
+                  <div className="topic-drawer-section-title">NOTES</div>
+                  <textarea className="topic-drawer-notes" value={topic.notes || ""} onChange={(event) => updateTopic(topic.id, { notes: event.target.value })} placeholder="Add production notes…" rows={4}/>
+                </section>
+                <section className="topic-drawer-section topic-drawer-flags">
+                  <label><input type="checkbox" checked={!!topic.completed} onChange={(event) => updateTopic(topic.id, { completed: event.target.checked })}/> Topic completed</label>
+                  <label><input type="checkbox" checked={!!topic.uploaded} onChange={(event) => updateTopic(topic.id, { uploaded: event.target.checked, phases: { ...(topic.phases || {}), 7: event.target.checked ? "done" : "pending" } })}/> Mark as uploaded</label>
+                </section>
+              </div>
+              <footer className="topic-drawer-footer">
+                <button type="button" className="topic-drawer-danger" onClick={() => { if (window.confirm(`Remove “${topic.name}”?`)) { removeTopic(topic.id); setActiveTopicDrawerId(null); } }}>Remove topic</button>
+                <button type="button" className="topic-drawer-secondary" onClick={() => { toggleClosed(topic.id); }}> {topic.closed ? "Reopen topic" : "Close topic"}</button>
+                <button type="button" className="topic-drawer-primary" onClick={() => setActiveTopicDrawerId(null)}>Done</button>
+              </footer>
+            </aside>
+          </div>
+        );
+      })()}
 
       {uploadModalTopicId && (() => {
         const modalTopic = state.topics.find((tt) => tt.id === uploadModalTopicId);
