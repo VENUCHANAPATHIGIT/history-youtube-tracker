@@ -232,6 +232,8 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
   const [accountsOpen, setAccountsOpen] = useState(true);
   const [trackerDetail, setTrackerDetail] = useState(null); // {type:"phase",n} | {type:"all"|"done"|"progress"}
   const [boardView, setBoardView] = useState("board");
+  const [boardSearch, setBoardSearch] = useState("");
+  const [boardPriority, setBoardPriority] = useState("all");
   const [draggedTopicId, setDraggedTopicId] = useState(null);
   const [dragOverColumn, setDragOverColumn] = useState(null);
 
@@ -564,11 +566,19 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
   const effectiveFilterTopic = topicDropdownOptions.some((t) => t.id === filterTopic) ? filterTopic : "all";
 
   const visibleTopics = state.topics.filter(
-    (t) =>
-      (filterAccount === "all" || (t.accounts || []).includes(filterAccount)) &&
-      (effectiveFilterTopic === "all" || t.id === effectiveFilterTopic) &&
-      (filterCompleted === "all" || (filterCompleted === "notCompleted" ? !t.completed : t.completed)) &&
-      (filterUploaded === "all" || (filterUploaded === "notUploaded" ? !t.uploaded : t.uploaded))
+    (t) => {
+      const matchesBase = (filterAccount === "all" || (t.accounts || []).includes(filterAccount)) &&
+        (effectiveFilterTopic === "all" || t.id === effectiveFilterTopic) &&
+        (filterCompleted === "all" || (filterCompleted === "notCompleted" ? !t.completed : t.completed)) &&
+        (filterUploaded === "all" || (filterUploaded === "notUploaded" ? !t.uploaded : t.uploaded));
+      const matchesSearch = !boardSearch.trim() || (t.name || "").toLowerCase().includes(boardSearch.trim().toLowerCase());
+      const today = new Date(); const todayKey = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
+      const uploadedNow = !!t.uploaded || (isAnimation && t.phases?.[7] === "done");
+      const readyNow = isAnimation && !uploadedNow && ANIMATION_PHASES.slice(0,6).every((phase) => t.phases?.[phase.n] === "done");
+      const overdueNow = !!t.completionDate && t.completionDate < todayKey && !uploadedNow;
+      const priority = overdueNow ? "high" : readyNow || t.completionDate === todayKey ? "medium" : "normal";
+      return matchesBase && matchesSearch && (boardPriority === "all" || priority === boardPriority);
+    }
   );
   const accountCounts = state.accounts.reduce((acc, a) => {
     acc[a.id] = state.topics.filter((t) => (t.accounts || []).includes(a.id)).length;
@@ -851,6 +861,8 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, gap: 8, flexWrap: "wrap" }}>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <input className="board-search-input" value={boardSearch} onChange={(e) => setBoardSearch(e.target.value)} placeholder="Search topics…" aria-label="Search topics" />
+            {isAnimation && <select value={boardPriority} onChange={(e) => setBoardPriority(e.target.value)} aria-label="Filter by priority"><option value="all">All priorities</option><option value="high">High · overdue</option><option value="medium">Medium · due / ready</option><option value="normal">Normal</option></select>}
             <select value={filterAccount} onChange={(e) => setFilterAccount(e.target.value)}>
               <option value="all">All accounts</option>
               {state.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
@@ -1006,6 +1018,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                             <span className={`jira-topic-status${column.key === "done" ? " is-done" : ""}`}>{column.key === "done" ? "DONE" : "IN PROGRESS"}</span>
                           </div>
                           <div className="jira-topic-name">{topic.name}</div>
+                          {isAnimation && (() => { const now = new Date(); const key = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`; const late = !!topic.completionDate && topic.completionDate < key && !topic.uploaded; const ready = !topic.uploaded && ANIMATION_PHASES.slice(0,6).every((phase) => topic.phases?.[phase.n] === "done"); return <span className={`jira-priority-pill ${late ? "is-high" : ready || topic.completionDate === key ? "is-medium" : "is-normal"}`}>{late ? "HIGH · OVERDUE" : ready ? "READY TO PUBLISH" : topic.completionDate === key ? "DUE TODAY" : "NORMAL"}</span>; })()}
                           <div className="jira-topic-meta">{(topic.accounts || []).length ? (topic.accounts || []).map(accountName).join(", ") : "Unassigned"}</div>
                           <div className="jira-topic-progress">
                             <span>{doneSteps}/{PHASES.length} phases</span>
@@ -1441,12 +1454,36 @@ function AnimationCommandCenter({ user, onOpenTopic, onNavigate }) {
           <div className="command-phase-list">{phaseCounts.map((phase) => <button className="command-phase-row" key={phase.n} onClick={() => onNavigate("animation")}><span className="command-phase-number">{String(phase.n).padStart(2,"0")}</span><span className="command-phase-name">{phase.label}</span><span className="command-phase-track"><i style={{ width: `${active.length ? phase.count / active.length * 100 : 0}%` }} /></span><b>{phase.count}</b></button>)}</div>
         </section>
       </div>
+      <section className="dashboard-insights-panel command-panel">
+        <div className="command-panel-heading"><div><h2>Executive snapshot</h2><p>Production throughput and workload balance</p></div><span className="command-count">{topics.length ? Math.round(topics.reduce((sum, topic) => sum + ANIMATION_PHASES.filter((phase) => ["done","skipped"].includes(topic.phases?.[phase.n])).length, 0) / (topics.length * ANIMATION_PHASES.length) * 100) : 0}%</span></div>
+        <div className="dashboard-insight-grid">
+          <div><span>COMPLETION RATE</span><strong>{topics.length ? Math.round(topics.reduce((sum, topic) => sum + ANIMATION_PHASES.filter((phase) => ["done","skipped"].includes(topic.phases?.[phase.n])).length, 0) / (topics.length * ANIMATION_PHASES.length) * 100) : 0}%</strong><small>Resolved workflow steps</small></div>
+          <div><span>UNSCHEDULED</span><strong>{active.filter((topic) => !topic.completionDate).length}</strong><small>Active topics without a target</small></div>
+          <div><span>ON TRACK</span><strong>{active.filter((topic) => !topic.completionDate || topic.completionDate >= todayKey).length}</strong><small>Not currently overdue</small></div>
+          <div><span>UNASSIGNED</span><strong>{active.filter((topic) => !(topic.accounts || []).length).length}</strong><small>Need a channel assignment</small></div>
+        </div>
+        <div className="dashboard-phase-bars">{phaseCounts.map((phase) => <div key={phase.n}><span>{phase.label}</span><div><i style={{width:`${active.length ? (active.length-phase.count)/active.length*100 : 0}%`}} /></div><b>{active.length ? Math.round((active.length-phase.count)/active.length*100) : 0}%</b></div>)}</div>
+      </section>
       <div className="command-bottom-grid">
         <section className="command-panel"><div className="command-panel-heading"><div><h2>Publishing snapshot</h2><p>Current output status</p></div></div><div className="command-publish-stats"><div><strong>{dueToday.length}</strong><span>Due today</span></div><div><strong>{overdue.length}</strong><span>Overdue</span></div><div><strong>{uploaded.length}</strong><span>Total uploaded</span></div></div><button className="command-inline-link" onClick={() => onNavigate("animationSchedule")}>Open 2D Animation Upload Schedule <span>→</span></button></section>
         <section className="command-panel"><div className="command-panel-heading"><div><h2>Recently updated</h2><p>Latest topic activity from the ledger</p></div></div>{topics.length ? <div className="command-recent-list">{[...topics].sort((a,b)=>(b.updated||0)-(a.updated||0)).slice(0,4).map((topic) => <button key={topic.id} onClick={() => open(topic)}><span><strong>{topic.name || "Untitled topic"}</strong><small>{phaseFor(topic).label}</small></span><small>{topic.updated ? new Date(topic.updated).toLocaleDateString() : "—"}</small></button>)}</div> : <div className="command-empty"><strong>No topics yet</strong><span>Create your first animation topic in the production board.</span></div>}</section>
       </div>
     </div>
   );
+}
+
+function ActivityCenter({ user, onOpenTopic }) {
+  const [topics, setTopics] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState("all");
+  useEffect(() => {
+    const ref = doc(db, "users", user.uid, "animationTracker", "main");
+    return onSnapshot(ref, (snap) => { const saved = snap.exists() ? snap.data() : {topics:[]}; setTopics(migrateTopics(saved.topics || [], true, true)); setLoading(false); }, () => setLoading(false));
+  }, [user.uid]);
+  const rows = topics.map((topic) => ({...topic, activityTime: topic.updated || 0, status: topic.uploaded || topic.phases?.[7] === "done" ? "uploaded" : topic.closed ? "closed" : "active"})).filter((topic) => filter === "all" || topic.status === filter).sort((a,b) => b.activityTime-a.activityTime);
+  const format = (stamp) => stamp ? new Date(stamp).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}) : "Date unavailable";
+  if (loading) return <div className="activity-page"><div className="command-loading">Loading activity…</div></div>;
+  return <div className="activity-page"><div className="command-heading-row"><div><div className="command-eyebrow">VIGNANIKAHUB / WORKSPACE</div><h1>Activity Center</h1><p>A live, read-only view of recently updated animation topics.</p></div><div className="command-actions"><button className="command-primary" onClick={() => onOpenTopic(rows[0]?.id)} disabled={!rows.length}>Open latest topic ↗</button></div></div><div className="activity-summary"><div><strong>{topics.length}</strong><span>Total topics</span></div><div><strong>{topics.filter(t => (Date.now()-(t.updated||0)) < 86400000).length}</strong><span>Updated in 24 hours</span></div><div><strong>{topics.filter(t => t.uploaded || t.phases?.[7] === "done").length}</strong><span>Uploaded</span></div></div><div className="activity-toolbar"><div><h2>Recent activity</h2><p>Sorted by latest topic update</p></div><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All activity</option><option value="active">In production</option><option value="uploaded">Uploaded</option><option value="closed">Closed</option></select></div><div className="activity-feed">{rows.length ? rows.map((topic) => { const phase = ANIMATION_PHASES.find(p => !["done","skipped"].includes(topic.phases?.[p.n] || "pending")); return <button className="activity-row" key={topic.id} onClick={() => onOpenTopic(topic.id)}><span className={`activity-marker ${topic.status}`} /><span className="activity-row-main"><strong>{topic.name || "Untitled topic"}</strong><small>{topic.status === "uploaded" ? "Marked as uploaded" : topic.status === "closed" ? "Topic closed" : `Production updated · ${phase?.label || "Workflow complete"}`}</small></span><time>{format(topic.activityTime)}</time><b>›</b></button>; }) : <div className="command-empty"><strong>No activity found</strong><span>Try another filter or update a topic in the board.</span></div>}</div><p className="activity-footnote">Activity is derived from each topic’s existing <code>updated</code> timestamp. No new event log or Firebase collection is created.</p></div>;
 }
 
 function AnimationProductionCalendar({ user, onOpenTopic }) {
@@ -1595,9 +1632,12 @@ function HomePage({ onNavigate }) {
 
 function NavShell({ page, onNavigate, theme, onToggleTheme }) {
   const [open, setOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  useEffect(() => { const handler = (event) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setCommandOpen((value) => !value); } if (event.key === "Escape") setCommandOpen(false); }; window.addEventListener("keydown", handler); return () => window.removeEventListener("keydown", handler); }, []);
   const groups = [
     { label: "WORKSPACE", items: [
       { id: "home", label: "Overview", glyph: "⌂" },
+      { id: "activity", label: "Activity Center", glyph: "◷" },
       { id: "animationCommand", label: "Animation Command Center", glyph: "▦" },
       { id: "animationCalendar", label: "Production Calendar", glyph: "▦" },
       { id: "ledger", label: "Production Ledger", glyph: "▤" },
@@ -1622,6 +1662,7 @@ function NavShell({ page, onNavigate, theme, onToggleTheme }) {
         <span /><span /><span />
       </button>
       {open && <button className="studio-nav-scrim" aria-label="Close navigation" onClick={() => setOpen(false)} />}
+      {commandOpen && <div className="quick-command-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCommandOpen(false); }}><section className="quick-command-dialog" role="dialog" aria-modal="true" aria-label="Quick command center"><div className="quick-command-head"><div><span>VIGNANIKAHUB / QUICK ACTIONS</span><h2>Command Center</h2></div><button onClick={() => setCommandOpen(false)} aria-label="Close">×</button></div><p>Jump to a workspace. Shortcut: Ctrl / ⌘ + K</p>{[{id:"animationCommand",name:"Executive Dashboard",hint:"Overview and production health"},{id:"animation",name:"Advanced Kanban Board",hint:"Manage animation workflow"},{id:"animationCalendar",name:"Production Calendar",hint:"Plan target dates"},{id:"activity",name:"Activity Center",hint:"Recent workspace changes"},{id:"animationSchedule",name:"Upload Schedule",hint:"Publishing plan"},{id:"home",name:"Workspace Home",hint:"All creator tools"}].map((item,index)=><button key={item.id} className="quick-command-item" onClick={() => { onNavigate(item.id); setCommandOpen(false); }}><span className="quick-command-index">0{index+1}</span><span><strong>{item.name}</strong><small>{item.hint}</small></span><kbd>↵</kbd></button>)}</section></div>}
       <aside className={`studio-sidebar${open ? " is-open" : ""}`}>
         <div className="studio-brand">
           <img src={logoUrl} alt="Charitrika" />
@@ -1650,6 +1691,7 @@ function NavShell({ page, onNavigate, theme, onToggleTheme }) {
         <div className="studio-breadcrumb"><span>Workspace</span><b>/</b><strong>{pageTitle}</strong></div>
         <div className="studio-topbar-actions">
           <span className="studio-topbar-status"><i /> All changes sync automatically</span>
+          <button className="studio-command-trigger" onClick={() => setCommandOpen(true)} title="Quick command center (Ctrl+K)"><span>⌕</span><small>Quick actions</small><kbd>⌘ K</kbd></button>
           <button className="studio-theme-toggle" onClick={onToggleTheme} title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}>
             <span>{theme === "dark" ? "☼" : "☾"}</span><small>{theme === "dark" ? "Dark" : "Light"}</small>
           </button>
@@ -1702,6 +1744,7 @@ export default function App() {
         <div key={page} className={`page-transition studio-page-content${page.startsWith("animation") ? " animation-workspace" : ""}`}>
           {page === "home" && <HomePage onNavigate={setPage} />}
           {page === "animationCommand" && <AnimationCommandCenter user={user} onNavigate={setPage} onOpenTopic={openAnimationTopic} />}
+          {page === "activity" && <ActivityCenter user={user} onOpenTopic={openAnimationTopic} />}
           {page === "animationCalendar" && <AnimationProductionCalendar user={user} onOpenTopic={(topicId) => { if (topicId) openAnimationTopic(topicId); else setPage("animation"); }} />}
           {page === "ledger" && <Tracker user={user} focusTopicId={focusTopicId} onFocusConsumed={() => setFocusTopicId(null)} />}
           {page === "animation" && <Tracker user={user} variant="animation" focusTopicId={focusTopicId} onFocusConsumed={() => setFocusTopicId(null)} />}
