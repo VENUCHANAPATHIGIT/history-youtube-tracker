@@ -149,7 +149,7 @@ function migrateTopics(topics, keepPhases = false, isAnimation = false) {
 }
 
 // ---------------- Login screen ----------------
-function LoginScreen() {
+function LoginScreen({ theme = "dark", onToggleTheme = () => {} }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -169,8 +169,9 @@ function LoginScreen() {
   };
 
   return (
-    <div style={{ minHeight: "100vh", background: "#14212B", color: "#E9E1CC", fontFamily: "'Inter', sans-serif", display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <form onSubmit={submit} style={{ width: 320, textAlign: "center" }}>
+    <div className={`studio-login-screen theme-${theme}`}>
+      <button type="button" className="studio-login-theme-toggle" onClick={onToggleTheme}>{theme === "dark" ? "☼ Light mode" : "☾ Dark mode"}</button>
+      <form className="studio-login-card" onSubmit={submit} style={{ width: 320, textAlign: "center" }}>
         <div style={{ fontSize: 11, letterSpacing: "2.5px", color: "#5C8A80", marginBottom: 6 }}>HISTORY YOUTUBE CONTENT</div>
         <h1 style={{ fontFamily: "'Fraunces', Georgia, serif", fontSize: 22, marginBottom: 4 }}>Sign in to your ledger</h1>
         <p style={{ color: "#8FA5B3", fontSize: 13, marginBottom: 22 }}>Same login on every device keeps data in sync.</p>
@@ -1261,7 +1262,7 @@ const HOME_APPS = [
 
 function HomePage({ onNavigate }) {
   return (
-    <div style={{ minHeight: "100vh", background: "radial-gradient(1200px 600px at 10% -10%, #1a2c3a 0%, #14212B 55%), #14212B", color: "#E9E1CC", fontFamily: "'Inter', sans-serif", padding: "72px 24px 48px" }}>
+    <div className="studio-home-page" style={{ minHeight: "100vh", background: "radial-gradient(1200px 600px at 10% -10%, #1a2c3a 0%, #14212B 55%), #14212B", color: "#E9E1CC", fontFamily: "'Inter', sans-serif", padding: "72px 24px 48px" }}>
       <div style={{ maxWidth: 1180, margin: "0 auto", textAlign: "center" }}>
         <div className="home-eyebrow">HISTORY YOUTUBE CONTENT</div>
         <h1 style={{ fontFamily: "'Fraunces', Georgia, serif", fontSize: 40, fontWeight: 600, margin: "0 0 10px" }}>Production Home</h1>
@@ -1285,77 +1286,67 @@ function HomePage({ onNavigate }) {
   );
 }
 
-function NavShell({ page, onNavigate }) {
+function NavShell({ page, onNavigate, theme, onToggleTheme }) {
   const [open, setOpen] = useState(false);
-  const items = [
-    { id: "home", label: "Home" },
-    { id: "ledger", label: "Production Ledger" },
-    { id: "animation", label: "Animation Channel Content" },
-    { id: "flow", label: "Flow Credits Planner" },
-    { id: "schedule", label: "Upload Schedule" },
-    { id: "animationSchedule", label: "2D Animation Upload Schedule" },
-    { id: "envgen", label: "Environment Prompt Generator" },
-    { id: "scenegen", label: "Scene Image Prompt Generator" },
-    { id: "videogen", label: "Image-to-Video Prompt Generator" },
+  const groups = [
+    { label: "WORKSPACE", items: [
+      { id: "home", label: "Overview", glyph: "⌂" },
+      { id: "ledger", label: "Production Ledger", glyph: "▤" },
+      { id: "animation", label: "Animation Content", glyph: "▶" },
+    ]},
+    { label: "PUBLISHING", items: [
+      { id: "schedule", label: "Upload Schedule", glyph: "▦" },
+      { id: "animationSchedule", label: "2D Animation Schedule", glyph: "▦" },
+    ]},
+    { label: "TOOLS", items: [
+      { id: "flow", label: "Flow Credits Planner", glyph: "◈" },
+      { id: "envgen", label: "Environment Prompts", glyph: "◇" },
+      { id: "scenegen", label: "Scene Image Prompts", glyph: "▧" },
+      { id: "videogen", label: "Image-to-Video Prompts", glyph: "▷" },
+    ]},
   ];
+  const pageTitle = groups.flatMap((g) => g.items).find((item) => item.id === page)?.label || "Creator Studio";
+  const closeAndNavigate = (id) => { onNavigate(id); setOpen(false); };
   return (
     <>
-      <img
-        src={logoUrl}
-        alt="Charitrika"
-        style={{ position: "fixed", top: 12, right: 16, zIndex: 50, width: 44, height: 44, borderRadius: "50%" }}
-      />
-      <button
-        onClick={() => setOpen((o) => !o)}
-        aria-label="Menu"
-        style={{
-          position: "fixed", top: 16, left: 16, zIndex: 50,
-          width: 36, height: 36, borderRadius: 6,
-          background: "#1D2E3B", border: "1px solid #3D5468", color: "#E9E1CC",
-          display: "flex", alignItems: "center", justifyContent: "center",
-          cursor: "pointer", fontFamily: "'Inter', sans-serif",
-        }}
-      >
-        <div>
-          <div style={{ width: 16, height: 2, background: "#1F2937", marginBottom: 3 }} />
-          <div style={{ width: 16, height: 2, background: "#1F2937", marginBottom: 3 }} />
-          <div style={{ width: 16, height: 2, background: "#1F2937" }} />
-        </div>
+      <button className="studio-mobile-menu" onClick={() => setOpen((v) => !v)} aria-label="Toggle navigation" aria-expanded={open}>
+        <span /><span /><span />
       </button>
-
-      {open && (
-        <div
-          onClick={() => setOpen(false)}
-          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 40 }}
-        />
-      )}
-
-      <div
-        style={{
-          position: "fixed", top: 0, left: 0, bottom: 0, width: 240, zIndex: 45,
-          background: "#1D2E3B", borderRight: "1px solid #2C4053",
-          transform: open ? "translateX(0)" : "translateX(-100%)",
-          transition: "transform .2s ease", padding: "70px 16px 16px",
-          fontFamily: "'Inter', sans-serif",
-        }}
-      >
-        <div style={{ fontSize: 11, letterSpacing: 2, color: "#5C8A80", marginBottom: 14, paddingLeft: 8 }}>NAVIGATE</div>
-        {items.map((it) => (
-          <button
-            key={it.id}
-            onClick={() => { onNavigate(it.id); setOpen(false); }}
-            style={{
-              display: "block", width: "100%", textAlign: "left",
-              background: page === it.id ? "#2C4053" : "transparent",
-              color: page === it.id ? "#C9A54B" : "#B9C3CB",
-              border: "none", borderRadius: 6, padding: "10px 8px",
-              fontSize: 13, marginBottom: 4, cursor: "pointer",
-            }}
-          >
-            {it.label}
+      {open && <button className="studio-nav-scrim" aria-label="Close navigation" onClick={() => setOpen(false)} />}
+      <aside className={`studio-sidebar${open ? " is-open" : ""}`}>
+        <div className="studio-brand">
+          <img src={logoUrl} alt="Charitrika" />
+          <div><strong>Creator Studio</strong><span>CONTENT WORKSPACE</span></div>
+        </div>
+        <div className="studio-workspace-chip"><span className="studio-workspace-dot" /> Personal workspace <span className="studio-chevron">⌄</span></div>
+        <nav className="studio-nav">
+          {groups.map((group) => (
+            <section className="studio-nav-group" key={group.label}>
+              <div className="studio-nav-label">{group.label}</div>
+              {group.items.map((item) => (
+                <button key={item.id} className={`studio-nav-item${page === item.id ? " is-active" : ""}`} onClick={() => closeAndNavigate(item.id)}>
+                  <span className="studio-nav-glyph">{item.glyph}</span><span>{item.label}</span>
+                  {page === item.id && <span className="studio-nav-active-dot" />}
+                </button>
+              ))}
+            </section>
+          ))}
+        </nav>
+        <div className="studio-sidebar-footer">
+          <div className="studio-sync-indicator"><span /> Firebase workspace synced</div>
+          <div className="studio-sidebar-footnote">VIGNANIKAHUB · CREATOR TOOLS</div>
+        </div>
+      </aside>
+      <header className="studio-topbar">
+        <div className="studio-breadcrumb"><span>Workspace</span><b>/</b><strong>{pageTitle}</strong></div>
+        <div className="studio-topbar-actions">
+          <span className="studio-topbar-status"><i /> All changes sync automatically</span>
+          <button className="studio-theme-toggle" onClick={onToggleTheme} title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}>
+            <span>{theme === "dark" ? "☼" : "☾"}</span><small>{theme === "dark" ? "Dark" : "Light"}</small>
           </button>
-        ))}
-      </div>
+          <img className="studio-topbar-avatar" src={logoUrl} alt="Workspace" />
+        </div>
+      </header>
     </>
   );
 }
@@ -1364,6 +1355,10 @@ export default function App() {
   const [user, setUser] = useState(undefined); // undefined = loading, null = signed out
   const [page, setPage] = useState("home");
   const [focusTopicId, setFocusTopicId] = useState(null);
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem("vignanika-studio-theme") === "light" ? "light" : "dark"; }
+    catch { return "dark"; }
+  });
 
   const openTopicInLedger = (topicId) => {
     setFocusTopicId(topicId);
@@ -1375,26 +1370,33 @@ export default function App() {
     return unsub;
   }, []);
 
+  useEffect(() => {
+    try { localStorage.setItem("vignanika-studio-theme", theme); } catch { /* storage may be unavailable */ }
+    document.documentElement.dataset.studioTheme = theme;
+  }, [theme]);
+
   if (user === undefined) {
-    return <div style={{ background: "#14212B", height: "100vh" }} />;
+    return <div className={`studio-loading theme-${theme}`} />;
   }
   if (!user) {
-    return <LoginScreen />;
+    return <LoginScreen theme={theme} onToggleTheme={() => setTheme((current) => current === "dark" ? "light" : "dark")} />;
   }
   return (
-    <>
-      <NavShell page={page} onNavigate={setPage} />
-      <div key={page} className="page-transition">
-        {page === "home" && <HomePage onNavigate={setPage} />}
-        {page === "ledger" && <Tracker user={user} focusTopicId={focusTopicId} onFocusConsumed={() => setFocusTopicId(null)} />}
-        {page === "animation" && <Tracker user={user} variant="animation" />}
-        {page === "flow" && <FlowPlanner user={user} />}
-        {page === "schedule" && <SchedulePage user={user} onOpenTopic={openTopicInLedger} />}
-        {page === "animationSchedule" && <SchedulePage user={user} variant="animation" onOpenTopic={(topicId) => { setFocusTopicId(topicId); setPage("animation"); }} />}
-        {page === "envgen" && <EnvPromptGenerator user={user} />}
-        {page === "scenegen" && <ScenePromptGenerator user={user} />}
-        {page === "videogen" && <VideoPromptGenerator user={user} />}
-      </div>
-    </>
+    <div className={`studio-app theme-${theme}`} data-theme={theme}>
+      <NavShell page={page} onNavigate={setPage} theme={theme} onToggleTheme={() => setTheme((current) => current === "dark" ? "light" : "dark")} />
+      <main className="studio-main">
+        <div key={page} className="page-transition studio-page-content">
+          {page === "home" && <HomePage onNavigate={setPage} />}
+          {page === "ledger" && <Tracker user={user} focusTopicId={focusTopicId} onFocusConsumed={() => setFocusTopicId(null)} />}
+          {page === "animation" && <Tracker user={user} variant="animation" />}
+          {page === "flow" && <FlowPlanner user={user} />}
+          {page === "schedule" && <SchedulePage user={user} onOpenTopic={openTopicInLedger} />}
+          {page === "animationSchedule" && <SchedulePage user={user} variant="animation" onOpenTopic={(topicId) => { setFocusTopicId(topicId); setPage("animation"); }} />}
+          {page === "envgen" && <EnvPromptGenerator user={user} />}
+          {page === "scenegen" && <ScenePromptGenerator user={user} />}
+          {page === "videogen" && <VideoPromptGenerator user={user} />}
+        </div>
+      </main>
+    </div>
   );
 }
