@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from "firebase/auth";
-import { doc, getDoc, setDoc, onSnapshot } from "firebase/firestore";
+import { doc, getDoc, setDoc, onSnapshot, runTransaction } from "firebase/firestore";
 import { auth, db } from "./firebase.js";
 import FlowPlanner from "./FlowPlanner.jsx";
 import SchedulePage from "./SchedulePage.jsx";
@@ -1312,6 +1312,92 @@ function AnimationCommandCenter({ user, onOpenTopic, onNavigate }) {
   );
 }
 
+function AnimationProductionCalendar({ user, onOpenTopic }) {
+  const [topics, setTopics] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [draggedId, setDraggedId] = useState(null);
+  const [view, setView] = useState("month");
+  const today = new Date();
+  const keyOf = (date) => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
+  const todayKey = keyOf(today);
+  const monthKey = `${month.getFullYear()}-${String(month.getMonth()+1).padStart(2,"0")}`;
+
+  useEffect(() => {
+    const ref = doc(db, "users", user.uid, "animationTracker", "main");
+    return onSnapshot(ref, (snap) => {
+      const saved = snap.exists() ? snap.data() : { topics: [] };
+      setTopics(migrateTopics(saved.topics || [], true, true));
+      setLoading(false);
+      setError("");
+    }, () => { setError("Could not load the animation calendar. Check your connection and permissions."); setLoading(false); });
+  }, [user.uid]);
+
+  const moveDate = async (topicId, dateKey) => {
+    if (!topicId || !dateKey) return;
+    const topic = topics.find((item) => item.id === topicId);
+    if (!topic || topic.completionDate === dateKey) return;
+    setSaving(true); setError("");
+    try {
+      const ref = doc(db, "users", user.uid, "animationTracker", "main");
+      await runTransaction(db, async (transaction) => {
+        const snap = await transaction.get(ref);
+        if (!snap.exists()) throw new Error("Animation workspace was not found.");
+        const data = snap.data();
+        const updatedTopics = (data.topics || []).map((item) => item.id === topicId ? { ...item, completionDate: dateKey, updated: Date.now() } : item);
+        transaction.set(ref, { ...data, topics: updatedTopics });
+      });
+    } catch (e) { setError("Date could not be saved. Please try again."); }
+    finally { setSaving(false); setDraggedId(null); }
+  };
+
+  const first = new Date(month.getFullYear(), month.getMonth(), 1);
+  const start = new Date(first); start.setDate(first.getDate() - first.getDay());
+  const cells = Array.from({length:42}, (_,i) => { const d = new Date(start); d.setDate(start.getDate()+i); return d; });
+  const activeTopics = topics.filter((topic) => !(topic.uploaded || topic.phases?.[7] === "done"));
+  const unscheduled = activeTopics.filter((topic) => !topic.completionDate);
+  const scheduled = topics.filter((topic) => topic.completionDate && topic.completionDate.startsWith(monthKey));
+  const phaseFor = (topic) => ANIMATION_PHASES.find((phase) => (topic.phases?.[phase.n] || "pending") !== "done") || ANIMATION_PHASES[6];
+  const dayTopics = (date) => topics.filter((topic) => topic.completionDate === keyOf(date));
+  const changeMonth = (delta) => setMonth(new Date(month.getFullYear(), month.getMonth()+delta, 1));
+  const dropOnDate = (event, dateKey) => { event.preventDefault(); if (draggedId) moveDate(draggedId, dateKey); };
+
+  if (loading) return <div className="animation-calendar"><div className="command-loading">Loading production calendar…</div></div>;
+  return <div className="animation-calendar">
+    <div className="command-heading-row">
+      <div><div className="command-eyebrow">VIGNANIKAHUB / ANIMATION WORKSPACE</div><h1>Production Calendar</h1><p>Plan animation production deadlines without changing your existing publishing schedule.</p></div>
+      <div className="command-actions"><button className="command-secondary" onClick={() => onOpenTopic(null)}>Open animation board ↗</button><button className="command-primary" onClick={() => {setMonth(new Date(today.getFullYear(),today.getMonth(),1));setView("month");}}>Today</button></div>
+    </div>
+    {error && <div className="command-error">{error}</div>}
+    <div className="calendar-summary-row">
+      <div className="command-metric"><span className="command-metric-label">SCHEDULED THIS MONTH</span><strong>{scheduled.length}</strong><small>Topics with a target date</small></div>
+      <div className="command-metric"><span className="command-metric-label">UNSCHEDULED</span><strong>{unscheduled.length}</strong><small>Active topics without a target date</small></div>
+      <div className="command-metric"><span className="command-metric-label">OVERDUE</span><strong>{activeTopics.filter(t=>t.completionDate && t.completionDate < todayKey).length}</strong><small>Past target date, not uploaded</small></div>
+    </div>
+    <div className="calendar-layout">
+      <section className="command-panel calendar-main-panel">
+        <div className="calendar-toolbar"><div className="calendar-month-control"><button onClick={()=>changeMonth(-1)} aria-label="Previous month">‹</button><h2>{month.toLocaleDateString(undefined,{month:"long",year:"numeric"})}</h2><button onClick={()=>changeMonth(1)} aria-label="Next month">›</button></div><div className="calendar-view-switch"><button className={view==="month"?"is-selected":""} onClick={()=>setView("month")}>Month</button><button className={view==="week"?"is-selected":""} onClick={()=>setView("week")}>Week</button></div></div>
+        <div className="calendar-weekdays">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(day=><span key={day}>{day}</span>)}</div>
+        <div className={`calendar-grid ${view==="week"?"is-week":""}`}>{(view==="week"?cells.slice(0,7):cells).map((date)=>{
+          const dateKey=keyOf(date); const items=dayTopics(date); const inMonth=date.getMonth()===month.getMonth();
+          return <div key={dateKey} className={`calendar-day ${inMonth?"":"is-outside"} ${dateKey===todayKey?"is-today":""}`} onDragOver={(e)=>e.preventDefault()} onDrop={(e)=>dropOnDate(e,dateKey)}>
+            <div className="calendar-day-number">{date.getDate()}</div>
+            <div className="calendar-day-topics">{items.slice(0,4).map(topic=><button key={topic.id} draggable onDragStart={()=>setDraggedId(topic.id)} onDragEnd={()=>setDraggedId(null)} onClick={()=>onOpenTopic(topic.id)} className={`calendar-topic-chip ${topic.uploaded||topic.phases?.[7]==="done"?"is-uploaded":""}`} title={`${topic.name} · ${phaseFor(topic).label}`}><span>{topic.name||"Untitled"}</span><small>{topic.uploaded||topic.phases?.[7]==="done"?"Uploaded":phaseFor(topic).label}</small></button>)}{items.length>4&&<span className="calendar-more">+{items.length-4} more</span>}</div>
+          </div>;
+        })}</div>
+        <div className="calendar-legend"><span><i className="legend-active"/> In production</span><span><i className="legend-uploaded"/> Uploaded</span><span>Drag a topic to another date to reschedule its target date</span></div>
+      </section>
+      <aside className="command-panel calendar-unscheduled"><div className="command-panel-heading"><div><h2>Unscheduled topics</h2><p>Drag onto a calendar date to set a target</p></div><span className="command-count">{unscheduled.length}</span></div>
+        {unscheduled.length? <div className="calendar-unscheduled-list">{unscheduled.map(topic=><div key={topic.id} className="calendar-unscheduled-item" draggable onDragStart={()=>setDraggedId(topic.id)} onDragEnd={()=>setDraggedId(null)}><button onClick={()=>onOpenTopic(topic.id)}><strong>{topic.name||"Untitled topic"}</strong><small>{phaseFor(topic).label}</small></button><span className="calendar-grip">⠿</span></div>)}</div>:<div className="command-empty"><strong>All active topics are scheduled</strong><span>New topics without target dates will appear here.</span></div>}
+        <div className="calendar-side-note"><strong>Scheduling note</strong><span>Calendar dates update the existing <code>completionDate</code> target field. Actual upload dates and upload status are not changed.</span></div>
+      </aside>
+    </div>
+    {saving&&<div className="calendar-saving">Saving date to Firebase…</div>}
+  </div>;
+}
+
 function AppIcon({ name }) {
   const paths = {
     animationCommand: (<><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>),
@@ -1333,6 +1419,7 @@ function AppIcon({ name }) {
 
 const HOME_APPS = [
   { id: "animationCommand", tag: "OVERVIEW", title: "Animation Command Center", desc: "See production priorities, pipeline health, and publishing progress in one place." },
+  { id: "animationCalendar", tag: "PLAN", title: "Animation Production Calendar", desc: "Plan production target dates and move topics across the calendar." },
   { id: "ledger", tag: "TRACK", title: "Production Ledger", desc: "Track topics, accounts, and pipeline phases end to end." },
   { id: "animation", tag: "TRACK", title: "Animation Channel Content", desc: "A clone of the Production Ledger for the animation channel, with its own separate topics and accounts." },
   { id: "flow", tag: "PLAN", title: "Flow Credits Planner", desc: "Split a script's scenes across your Google Flow accounts and track credits." },
@@ -1375,6 +1462,7 @@ function NavShell({ page, onNavigate, theme, onToggleTheme }) {
     { label: "WORKSPACE", items: [
       { id: "home", label: "Overview", glyph: "⌂" },
       { id: "animationCommand", label: "Animation Command Center", glyph: "▦" },
+      { id: "animationCalendar", label: "Production Calendar", glyph: "▦" },
       { id: "ledger", label: "Production Ledger", glyph: "▤" },
       { id: "animation", label: "Animation Content", glyph: "▶" },
     ]},
@@ -1477,6 +1565,7 @@ export default function App() {
         <div key={page} className="page-transition studio-page-content">
           {page === "home" && <HomePage onNavigate={setPage} />}
           {page === "animationCommand" && <AnimationCommandCenter user={user} onNavigate={setPage} onOpenTopic={openAnimationTopic} />}
+          {page === "animationCalendar" && <AnimationProductionCalendar user={user} onOpenTopic={(topicId) => { if (topicId) openAnimationTopic(topicId); else setPage("animation"); }} />}
           {page === "ledger" && <Tracker user={user} focusTopicId={focusTopicId} onFocusConsumed={() => setFocusTopicId(null)} />}
           {page === "animation" && <Tracker user={user} variant="animation" focusTopicId={focusTopicId} onFocusConsumed={() => setFocusTopicId(null)} />}
           {page === "flow" && <FlowPlanner user={user} />}
