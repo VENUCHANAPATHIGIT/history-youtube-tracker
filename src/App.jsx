@@ -22,6 +22,9 @@ const PHASES = [
 
 const emptyPhases = () => ({ 1: "pending", 2: "pending", 3: "pending", 4: "pending", 5: "pending", 6: "pending", 7: "pending", 8: "pending" });
 
+// DiceBear Notionists provides stable, illustrated profile avatars without storing image files.
+const accountAvatar = (account) => account.avatarUrl?.trim() || `https://api.dicebear.com/11.x/notionists/svg?seed=${encodeURIComponent(account.id || account.name || "channel")}&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf`;
+
 // Animation Channel Content has its own six-step production workflow and separate data.
 const ANIMATION_PHASES = [
   { n: 1, label: "Script created" },
@@ -845,13 +848,18 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
           {accountsOpen && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
           {state.accounts.map((a) => (
-            <div key={a.id} style={{ background: "#1D2E3B", border: "1px solid #2C4053", borderRadius: 6, padding: 12, position: "relative" }}>
-              {state.accounts.length > 1 && (
-                <button onClick={() => removeAccount(a.id)} title="Remove account" style={{ position: "absolute", top: 8, right: 8, background: "transparent", border: "none", color: "#5A6E7C", fontSize: 14, lineHeight: 1, padding: 2 }}>×</button>
-              )}
-              <input value={a.name} onChange={(e) => updateAccount(a.id, { name: e.target.value })} style={{ width: "calc(100% - 18px)", fontWeight: 600, marginBottom: 6, border: "none", padding: "2px 0", background: "transparent" }} />
-              <div style={{ fontSize: 11, color: "#8FA5B3", marginBottom: 6 }}>{accountCounts[a.id] || 0} topic{accountCounts[a.id] === 1 ? "" : "s"} assigned</div>
-              <input value={a.note} onChange={(e) => updateAccount(a.id, { note: e.target.value })} placeholder="rate-limit / quota note" style={{ width: "100%" }} />
+            <div key={a.id} className="account-profile-card" style={{ background: "var(--surface, #1D2E3B)", border: "1px solid var(--border, #2C4053)", borderRadius: 12, padding: 14, position: "relative" }}>
+              {state.accounts.length > 1 && <button onClick={() => removeAccount(a.id)} title="Remove account" style={{ position: "absolute", top: 9, right: 10, background: "transparent", border: "none", color: "var(--muted, #8FA5B3)", fontSize: 17, cursor: "pointer" }}>×</button>}
+              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+                <img src={accountAvatar(a)} alt={`${a.name} profile`} loading="lazy" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} style={{ width: 58, height: 58, borderRadius: "50%", objectFit: "cover", background: "#DCE8E5", border: "2px solid var(--accent, #48DFBD)", flexShrink: 0 }} />
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <input value={a.name} onChange={(e) => updateAccount(a.id, { name: e.target.value })} aria-label="Account name" style={{ width: "calc(100% - 18px)", fontWeight: 700, marginBottom: 4, border: "none", padding: "2px 0", background: "transparent" }} />
+                  <div style={{ fontSize: 11, color: "var(--muted, #8FA5B3)" }}>{accountCounts[a.id] || 0} topic{accountCounts[a.id] === 1 ? "" : "s"} assigned</div>
+                </div>
+              </div>
+              <label style={{ display: "block", fontSize: 10, color: "var(--muted, #8FA5B3)", marginBottom: 5 }}>PROFILE IMAGE URL <span style={{ opacity: .7 }}>(optional)</span></label>
+              <input value={a.avatarUrl || ""} onChange={(e) => updateAccount(a.id, { avatarUrl: e.target.value })} placeholder="Paste a public image URL or leave blank for avatar" style={{ width: "100%", marginBottom: 8 }} />
+              <input value={a.note || ""} onChange={(e) => updateAccount(a.id, { note: e.target.value })} placeholder="rate-limit / quota note" style={{ width: "100%" }} />
             </div>
           ))}
           <button onClick={addAccount} style={{ background: "transparent", border: "1px dashed #3D5468", borderRadius: 6, color: "#8FA5B3", fontSize: 13, minHeight: 84, display: "flex", alignItems: "center", justifyContent: "center" }}>+ Add account</button>
@@ -1062,8 +1070,9 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                 <div style={{ fontSize: 10, color: "#6B7D8C", marginBottom: 5 }}>ACCOUNTS — SELECT ONE OR MORE</div>
                 <div className="topic-account-scroll" style={{ maxHeight: 92, overflowY: "scroll", overscrollBehavior: "contain", background: "#14212B", border: "1px solid #3D5468", borderRadius: 5, padding: "5px 8px" }}>
                   {state.accounts.map((a) => (
-                    <label key={a.id} style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 27, fontSize: 11, color: "#B9C3CB", cursor: "pointer" }}>
+                    <label key={a.id} style={{ display: "flex", alignItems: "center", gap: 9, minHeight: 36, fontSize: 11, color: "var(--text, #B9C3CB)", cursor: "pointer" }}>
                       <input type="checkbox" checked={(t.accounts || []).includes(a.id)} onChange={() => toggleTopicAccount(t.id, a.id)} />
+                      <img src={accountAvatar(a)} alt="" loading="lazy" referrerPolicy="no-referrer" style={{ width: 27, height: 27, borderRadius: "50%", background: "#DCE8E5", border: "1px solid var(--border, #3D5468)" }} />
                       <span>{a.name}</span>
                     </label>
                   ))}
@@ -1214,7 +1223,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                 </section>
                 <section className="topic-drawer-section">
                   <div className="topic-drawer-section-title">CHANNEL ACCOUNTS</div>
-                  <div className="topic-drawer-accounts">{accounts.map((account) => <label key={account.id}><input type="checkbox" checked={(topic.accounts || []).includes(account.id)} onChange={() => toggleTopicAccount(topic.id, account.id)}/><span>{account.name}</span></label>)}</div>
+                  <div className="topic-drawer-accounts">{accounts.map((account) => <label key={account.id}><input type="checkbox" checked={(topic.accounts || []).includes(account.id)} onChange={() => toggleTopicAccount(topic.id, account.id)}/><img src={accountAvatar(account)} alt="" loading="lazy" referrerPolicy="no-referrer"/><span>{account.name}</span></label>)}</div>
                   {!(topic.accounts || []).length && <small className="topic-drawer-muted">No account assigned</small>}
                 </section>
                 <section className="topic-drawer-section topic-drawer-seo-section">
@@ -1445,50 +1454,75 @@ function AnimationCommandCenter({ user, onOpenTopic, onNavigate }) {
   const phaseCounts = ANIMATION_PHASES.map((phase) => ({ ...phase, count: active.filter((topic) => phaseFor(topic).n === phase.n).length }));
   const attentionTopics = [...overdue, ...dueToday.filter((topic) => !overdue.some((item) => item.id === topic.id)), ...ready.filter((topic) => !overdue.some((item) => item.id === topic.id) && !dueToday.some((item) => item.id === topic.id))].slice(0, 6);
   const open = (topic) => onOpenTopic(topic.id);
+  const accounts = data?.accounts || [];
+  const accountStats = accounts.map((account) => ({ ...account, topicCount: topics.filter((topic) => (topic.accounts || []).includes(account.id)).length }));
+  const weeklyUploads = Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(today); day.setDate(today.getDate() - (6 - index));
+    const key = `${day.getFullYear()}-${String(day.getMonth()+1).padStart(2,"0")}-${String(day.getDate()).padStart(2,"0")}`;
+    return { label: day.toLocaleDateString([], { weekday: "short" }), count: uploaded.filter((topic) => (topic.uploadedDate || topic.uploadDetails?.publishDate || "") === key).length };
+  });
+  const maxWeeklyUploads = Math.max(1, ...weeklyUploads.map((day) => day.count));
+  const completionRate = topics.length ? Math.round(topics.reduce((sum, topic) => sum + ANIMATION_PHASES.filter((phase) => ["done", "skipped"].includes(topic.phases?.[phase.n])).length, 0) / (topics.length * ANIMATION_PHASES.length) * 100) : 0;
+  const greeting = today.getHours() < 12 ? "Good morning" : today.getHours() < 18 ? "Good afternoon" : "Good evening";
 
   if (loading) return <div className="animation-command"><div className="command-loading">Loading animation workspace…</div></div>;
 
   return (
-    <div className="animation-command">
-      <div className="command-heading-row">
-        <div><div className="command-eyebrow">VIGNANIKAHUB / ANIMATION WORKSPACE</div><h1>Animation Command Center</h1><p>One view of production progress, publishing readiness, and what needs attention.</p></div>
-        <div className="command-actions"><button className="command-secondary" onClick={() => onNavigate("animation")}>Open production board ↗</button><button className="command-primary" onClick={() => onNavigate("animationSchedule")}>View upload schedule ↗</button></div>
+    <div className="animation-command adminator-dashboard">
+      <div className="adminator-welcome-row">
+        <div>
+          <div className="command-eyebrow">VIGNANIKAHUB / CREATOR ANALYTICS</div>
+          <h1>{greeting}, creator <span>✦</span></h1>
+          <p>Here’s what’s happening across your animation content today.</p>
+        </div>
+        <div className="adminator-date-card"><span className="adminator-date-icon">▦</span><div><small>TODAY</small><strong>{today.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })}</strong></div></div>
       </div>
       {error && <div className="command-error">{error}</div>}
-      <div className="command-metrics">
-        <div className="command-metric"><span className="command-metric-label">TOTAL TOPICS</span><strong>{topics.length}</strong><small>Across animation accounts</small></div>
-        <div className="command-metric"><span className="command-metric-label">IN PRODUCTION</span><strong>{active.length}</strong><small>Not marked as uploaded</small></div>
-        <div className="command-metric"><span className="command-metric-label">READY TO PUBLISH</span><strong>{ready.length}</strong><small>All production and SEO steps done</small></div>
-        <div className="command-metric"><span className="command-metric-label">PUBLISHED · 7 DAYS</span><strong>{publishedThisWeek.length}</strong><small>Based on saved upload dates</small></div>
+      <div className="adminator-kpi-grid">
+        <article className="adminator-kpi-card"><div className="adminator-kpi-top"><span className="adminator-kpi-icon is-blue">▤</span><span className="adminator-kpi-caption">ALL CONTENT</span></div><strong>{topics.length}</strong><small>Total topics in your workspace</small><div className="adminator-kpi-foot"><span className="adminator-kpi-dot is-blue"/> Content library</div></article>
+        <article className="adminator-kpi-card"><div className="adminator-kpi-top"><span className="adminator-kpi-icon is-orange">◷</span><span className="adminator-kpi-caption">IN PRODUCTION</span></div><strong>{active.length}</strong><small>Topics still moving through workflow</small><div className="adminator-kpi-foot"><span className="adminator-kpi-dot is-orange"/> Active pipeline</div></article>
+        <article className="adminator-kpi-card"><div className="adminator-kpi-top"><span className="adminator-kpi-icon is-green">✓</span><span className="adminator-kpi-caption">READY TO PUBLISH</span></div><strong>{ready.length}</strong><small>Production and both SEO steps complete</small><div className="adminator-kpi-foot"><span className="adminator-kpi-dot is-green"/> Awaiting upload</div></article>
+        <article className="adminator-kpi-card"><div className="adminator-kpi-top"><span className="adminator-kpi-icon is-purple">↗</span><span className="adminator-kpi-caption">PUBLISHED · 7 DAYS</span></div><strong>{publishedThisWeek.length}</strong><small>Uploads recorded in the last 7 days</small><div className="adminator-kpi-foot"><span className="adminator-kpi-dot is-purple"/> Publishing activity</div></article>
       </div>
-      <div className="command-main-grid">
-        <section className="command-panel command-priority-panel">
-          <div className="command-panel-heading"><div><h2>Priority queue</h2><p>Topics that need the next action</p></div><span className="command-count">{attentionTopics.length}</span></div>
-          {attentionTopics.length ? <div className="command-topic-list">{attentionTopics.map((topic) => {
+
+      <div className="adminator-dashboard-grid adminator-primary-grid">
+        <section className="adminator-card adminator-chart-card">
+          <div className="adminator-card-heading"><div><h2>Publishing overview</h2><p>Daily uploads over the last 7 days</p></div><button className="adminator-text-action" onClick={() => onNavigate("animationSchedule")}>View schedule ↗</button></div>
+          <div className="adminator-chart-summary"><div><strong>{publishedThisWeek.length}</strong><span>Published this week</span></div><div className="adminator-chart-legend"><i/> Uploaded Shorts</div></div>
+          <div className="adminator-bar-chart" role="img" aria-label="Daily uploads over the last seven days">{weeklyUploads.map((day, index) => <div className="adminator-bar-column" key={`${day.label}-${index}`}><div className="adminator-bar-track"><i style={{ height: `${Math.max(day.count ? 12 : 4, day.count / maxWeeklyUploads * 100)}%` }} /></div><span>{day.label}</span><b>{day.count}</b></div>)}</div>
+        </section>
+        <section className="adminator-card adminator-progress-card">
+          <div className="adminator-card-heading"><div><h2>Production health</h2><p>Overall workflow completion</p></div><button className="adminator-icon-action" onClick={() => onNavigate("animation")} aria-label="Open production board">↗</button></div>
+          <div className="adminator-donut-wrap"><div className="adminator-donut" style={{ "--progress": `${completionRate}%` }}><div><strong>{completionRate}%</strong><span>completed</span></div></div></div>
+          <div className="adminator-progress-legend"><div><i className="is-green"/><span>Completed steps</span><b>{topics.reduce((sum, topic) => sum + ANIMATION_PHASES.filter((phase) => topic.phases?.[phase.n] === "done").length, 0)}</b></div><div><i className="is-muted"/><span>Remaining steps</span><b>{topics.reduce((sum, topic) => sum + ANIMATION_PHASES.filter((phase) => !["done", "skipped"].includes(topic.phases?.[phase.n])).length, 0)}</b></div></div>
+        </section>
+      </div>
+
+      <div className="adminator-dashboard-grid adminator-secondary-grid">
+        <section className="adminator-card adminator-priority-card">
+          <div className="adminator-card-heading"><div><h2>Priority queue</h2><p>Next topics that need your attention</p></div><span className="adminator-pill-count">{attentionTopics.length} items</span></div>
+          {attentionTopics.length ? <div className="adminator-table-wrap"><table className="adminator-table"><thead><tr><th>TOPIC</th><th>NEXT STEP</th><th>STATUS</th><th/></tr></thead><tbody>{attentionTopics.map((topic) => {
             const late = !!topic.completionDate && topic.completionDate < todayKey && !isUploaded(topic);
             const due = topic.completionDate === todayKey && !isUploaded(topic);
-            const status = late ? "Overdue" : due ? "Due today" : "Ready to publish";
-            return <button className="command-topic-row" key={topic.id} onClick={() => open(topic)}><span className="command-topic-copy"><strong>{topic.name || "Untitled topic"}</strong><small>{phaseFor(topic).label}{topic.completionDate ? ` · Target ${topic.completionDate}` : " · No target date"}</small></span><span className={`command-status ${late ? "is-danger" : due ? "is-warning" : "is-ready"}`}>{status}</span><span className="command-row-arrow">›</span></button>;
-          })}</div> : <div className="command-empty"><strong>Nothing urgent right now</strong><span>Topics will appear here when they are due or ready to publish.</span></div>}
+            const status = late ? "Overdue" : due ? "Due today" : "Ready";
+            return <tr key={topic.id} onClick={() => open(topic)}><td><strong>{topic.name || "Untitled topic"}</strong><small>{topic.completionDate ? `Target ${topic.completionDate}` : "No target date"}</small></td><td>{phaseFor(topic).label}</td><td><span className={`adminator-status ${late ? "is-danger" : due ? "is-warning" : "is-success"}`}>{status}</span></td><td className="adminator-table-arrow">›</td></tr>;
+          })}</tbody></table></div> : <div className="adminator-empty"><strong>All clear!</strong><span>Due and publish-ready topics will appear here.</span></div>}
+          <button className="adminator-card-footer-action" onClick={() => onNavigate("animation")}>Open production board <span>→</span></button>
         </section>
-        <section className="command-panel">
-          <div className="command-panel-heading"><div><h2>Pipeline health</h2><p>Active topics by their next incomplete phase</p></div><span className="command-count">{active.length}</span></div>
-          <div className="command-phase-list">{phaseCounts.map((phase) => <button className="command-phase-row" key={phase.n} onClick={() => onNavigate("animation")}><span className="command-phase-number">{String(phase.n).padStart(2,"0")}</span><span className="command-phase-name">{phase.label}</span><span className="command-phase-track"><i style={{ width: `${active.length ? phase.count / active.length * 100 : 0}%` }} /></span><b>{phase.count}</b></button>)}</div>
+        <section className="adminator-card adminator-pipeline-card">
+          <div className="adminator-card-heading"><div><h2>Workflow pipeline</h2><p>Topics waiting at each stage</p></div><button className="adminator-text-action" onClick={() => onNavigate("animation")}>Manage ↗</button></div>
+          <div className="adminator-pipeline-list">{phaseCounts.map((phase) => <button className="adminator-pipeline-row" key={phase.n} onClick={() => onNavigate("animation")}><span className="adminator-pipeline-index">{String(phase.n).padStart(2,"0")}</span><span className="adminator-pipeline-label">{phase.label}</span><span className="adminator-pipeline-track"><i style={{ width: `${active.length ? phase.count / active.length * 100 : 0}%` }}/></span><b>{phase.count}</b></button>)}</div>
         </section>
       </div>
-      <section className="dashboard-insights-panel command-panel">
-        <div className="command-panel-heading"><div><h2>Executive snapshot</h2><p>Production throughput and workload balance</p></div><span className="command-count">{topics.length ? Math.round(topics.reduce((sum, topic) => sum + ANIMATION_PHASES.filter((phase) => ["done","skipped"].includes(topic.phases?.[phase.n])).length, 0) / (topics.length * ANIMATION_PHASES.length) * 100) : 0}%</span></div>
-        <div className="dashboard-insight-grid">
-          <div><span>COMPLETION RATE</span><strong>{topics.length ? Math.round(topics.reduce((sum, topic) => sum + ANIMATION_PHASES.filter((phase) => ["done","skipped"].includes(topic.phases?.[phase.n])).length, 0) / (topics.length * ANIMATION_PHASES.length) * 100) : 0}%</strong><small>Resolved workflow steps</small></div>
-          <div><span>UNSCHEDULED</span><strong>{active.filter((topic) => !topic.completionDate).length}</strong><small>Active topics without a target</small></div>
-          <div><span>ON TRACK</span><strong>{active.filter((topic) => !topic.completionDate || topic.completionDate >= todayKey).length}</strong><small>Not currently overdue</small></div>
-          <div><span>UNASSIGNED</span><strong>{active.filter((topic) => !(topic.accounts || []).length).length}</strong><small>Need a channel assignment</small></div>
-        </div>
-        <div className="dashboard-phase-bars">{phaseCounts.map((phase) => <div key={phase.n}><span>{phase.label}</span><div><i style={{width:`${active.length ? (active.length-phase.count)/active.length*100 : 0}%`}} /></div><b>{active.length ? Math.round((active.length-phase.count)/active.length*100) : 0}%</b></div>)}</div>
-      </section>
-      <div className="command-bottom-grid">
-        <section className="command-panel"><div className="command-panel-heading"><div><h2>Publishing snapshot</h2><p>Current output status</p></div></div><div className="command-publish-stats"><div><strong>{dueToday.length}</strong><span>Due today</span></div><div><strong>{overdue.length}</strong><span>Overdue</span></div><div><strong>{uploaded.length}</strong><span>Total uploaded</span></div></div><button className="command-inline-link" onClick={() => onNavigate("animationSchedule")}>Open 2D Animation Upload Schedule <span>→</span></button></section>
-        <section className="command-panel"><div className="command-panel-heading"><div><h2>Recently updated</h2><p>Latest topic activity from the ledger</p></div></div>{topics.length ? <div className="command-recent-list">{[...topics].sort((a,b)=>(b.updated||0)-(a.updated||0)).slice(0,4).map((topic) => <button key={topic.id} onClick={() => open(topic)}><span><strong>{topic.name || "Untitled topic"}</strong><small>{phaseFor(topic).label}</small></span><small>{topic.updated ? new Date(topic.updated).toLocaleDateString() : "—"}</small></button>)}</div> : <div className="command-empty"><strong>No topics yet</strong><span>Create your first animation topic in the production board.</span></div>}</section>
+
+      <div className="adminator-dashboard-grid adminator-tertiary-grid">
+        <section className="adminator-card"><div className="adminator-card-heading"><div><h2>Channel accounts</h2><p>Topic distribution by account</p></div><button className="adminator-text-action" onClick={() => onNavigate("animation")}>Manage topics ↗</button></div>
+          {accountStats.length ? <div className="adminator-account-list">{accountStats.slice(0,5).map((account) => <div className="adminator-account-row" key={account.id}><img src={account.avatarUrl?.trim() || `https://api.dicebear.com/11.x/notionists/svg?seed=${encodeURIComponent(account.id || account.name || "channel")}&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf`} alt=""/><span><strong>{account.name}</strong><small>{account.note || "Creator account"}</small></span><b>{account.topicCount}</b></div>)}</div> : <div className="adminator-empty"><strong>No accounts yet</strong><span>Add accounts in the production board.</span></div>}
+        </section>
+        <section className="adminator-card"><div className="adminator-card-heading"><div><h2>Publishing snapshot</h2><p>Quick status summary</p></div><span className="adminator-pill-count">Live</span></div>
+          <div className="adminator-publish-grid"><div><strong>{dueToday.length}</strong><span>Due today</span></div><div><strong>{overdue.length}</strong><span>Overdue</span></div><div><strong>{uploaded.length}</strong><span>Total uploaded</span></div><div><strong>{active.filter((topic) => !topic.completionDate).length}</strong><span>Unscheduled</span></div></div>
+          <button className="adminator-card-footer-action" onClick={() => onNavigate("animationSchedule")}>Open upload schedule <span>→</span></button>
+        </section>
       </div>
     </div>
   );
