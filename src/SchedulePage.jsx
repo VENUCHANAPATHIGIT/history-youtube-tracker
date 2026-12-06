@@ -60,6 +60,8 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
   const [customDraftText, setCustomDraftText] = useState(""); // text for the custom-entry input in the picker
   const [shortDateDrafts, setShortDateDrafts] = useState({}); // topicId -> draft date string for the Shorts panel
   const [shortsOpen, setShortsOpen] = useState(true);
+  const [draggedWorkTopicId, setDraggedWorkTopicId] = useState(null);
+  const [dragOverWorkColumn, setDragOverWorkColumn] = useState(null);
   const [saveState, setSaveState] = useState("synced");
   const suppressNextSnapshot = useRef(false);
   const collectionName = variant === "animation" ? "animationTracker" : "tracker";
@@ -173,6 +175,20 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
     label,
     count: openWorkTopics.filter((item) => item.phase.number === index + 1).length,
   }));
+  const moveWorkTopicToPhase = (topicId, targetNumber) => {
+    const topic = (topics || []).find((item) => item.id === topicId);
+    if (!topic) return;
+    const nextPhases = { ...(topic.phases || {}) };
+    workflowPhases.forEach((label, index) => {
+      const number = index + 1;
+      const currentStatus = nextPhases[number] || "pending";
+      if (number < targetNumber) nextPhases[number] = currentStatus === "skipped" ? "skipped" : "done";
+      else nextPhases[number] = "pending";
+    });
+    patchTopic(topicId, variant === "animation" && targetNumber < 7
+      ? { phases: nextPhases, uploaded: false, uploadedDate: "" }
+      : { phases: nextPhases });
+  };
   const entriesByDate = {};
   entries.forEach((e) => {
     (entriesByDate[e.date] = entriesByDate[e.date] || []).push(e);
@@ -257,7 +273,7 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
       <div style={{ maxWidth: 960, margin: "0 auto", paddingLeft: 40 }}>
         <div style={{ borderBottom: "1px solid #33475A", paddingBottom: 18, marginBottom: 22, display: "flex", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
           <div>
-            <div style={{ fontSize: 11, letterSpacing: "2.5px", color: "#5C8A80", marginBottom: 6 }}>HISTORY YOUTUBE CONTENT</div>
+            <div style={{ fontSize: 11, letterSpacing: "2.5px", color: "#5C8A80", marginBottom: 6 }}>{variant === "animation" ? "VIGNANIKAHUB · ANIMATION CONTENT" : "HISTORY YOUTUBE CONTENT"}</div>
             <h1 style={{ fontFamily: "'Fraunces', Georgia, serif", fontSize: 30, fontWeight: 600, margin: 0 }}>Upload Schedule</h1>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -286,16 +302,59 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
             ))}
             {openWorkTopics.length === 0 && <span style={{ fontSize: 11, color: "#6B7D8C" }}>No pending production work. All open topics have every phase resolved.</span>}
           </div>
-          {openWorkTopics.slice(0, 5).map(({ topic, phase }) => (
-            <div key={topic.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "7px 0", borderTop: "1px solid #2C4053" }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 12, color: "#E9E1CC", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{topic.name}</div>
-                <div style={{ fontSize: 10, color: "#8FA5B3", marginTop: 2 }}>Next: {phase.number}. {phase.label}</div>
-              </div>
-              <button onClick={() => openTopic(topic.id)} style={{ flexShrink: 0, background: "transparent", border: "1px solid #3D5468", color: "#C9A54B", borderRadius: 4, padding: "5px 8px", fontSize: 10 }}>Open topic →</button>
-            </div>
-          ))}
-          {openWorkTopics.length > 5 && <div style={{ fontSize: 10, color: "#6B7D8C", marginTop: 7 }}>Showing 5 of {openWorkTopics.length} topics. Open the Content page for the full phase breakdown.</div>}
+          <div className="jira-board schedule-work-board">
+            {workflowPhases.map((label, index) => {
+              const number = index + 1;
+              const columnTopics = openWorkTopics.filter((item) => item.phase.number === number);
+              const columnKey = String(number);
+              return (
+                <section
+                  key={columnKey}
+                  className={`jira-column${dragOverWorkColumn === columnKey ? " is-over" : ""}`}
+                  onDragOver={(event) => { event.preventDefault(); setDragOverWorkColumn(columnKey); }}
+                  onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragOverWorkColumn(null); }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    const id = event.dataTransfer.getData("text/work-topic-id") || draggedWorkTopicId;
+                    if (id) moveWorkTopicToPhase(id, number);
+                    setDraggedWorkTopicId(null);
+                    setDragOverWorkColumn(null);
+                  }}
+                >
+                  <div className="jira-column-head">
+                    <div className="jira-column-heading"><span className="jira-column-dot" />{number}. {label}</div>
+                    <span className="jira-column-count">{columnTopics.length}</span>
+                  </div>
+                  <div className="jira-column-body">
+                    {columnTopics.length === 0 && <div className="jira-empty-drop">Drop topic here</div>}
+                    {columnTopics.map(({ topic, phase }) => (
+                      <article
+                        key={topic.id}
+                        className={`jira-topic-card${draggedWorkTopicId === topic.id ? " is-dragging" : ""}`}
+                        draggable
+                        onDragStart={(event) => {
+                          setDraggedWorkTopicId(topic.id);
+                          event.dataTransfer.effectAllowed = "move";
+                          event.dataTransfer.setData("text/work-topic-id", topic.id);
+                        }}
+                        onDragEnd={() => { setDraggedWorkTopicId(null); setDragOverWorkColumn(null); }}
+                      >
+                        <div className="jira-topic-card-top"><span className="jira-topic-key">{topic.id}</span><span className="jira-topic-status">IN PROGRESS</span></div>
+                        <div className="jira-topic-name">{topic.name}</div>
+                        <div className="jira-topic-meta">Next: {phase.number}. {phase.label}</div>
+                        <div className="jira-topic-card-actions">
+                          <button type="button" onClick={() => openTopic(topic.id)}>Open topic ↗</button>
+                          <select aria-label={`Move ${topic.name} to another phase`} value={String(phase.number)} onChange={(event) => moveWorkTopicToPhase(topic.id, Number(event.target.value))}>
+                            {workflowPhases.map((phaseLabel, phaseIndex) => <option key={phaseIndex + 1} value={String(phaseIndex + 1)}>{phaseIndex + 1}. {phaseLabel}</option>)}
+                          </select>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
         </div>
 
         {/* Weekly rhythm reference */}

@@ -223,6 +223,9 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
   const [phasesSidebarOpen, setPhasesSidebarOpen] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(true);
   const [trackerDetail, setTrackerDetail] = useState(null); // {type:"phase",n} | {type:"all"|"done"|"progress"}
+  const [boardView, setBoardView] = useState("board");
+  const [draggedTopicId, setDraggedTopicId] = useState(null);
+  const [dragOverColumn, setDragOverColumn] = useState(null);
 
   useEffect(() => {
     if (focusTopicId) {
@@ -313,6 +316,36 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
     const next = cyclePhase(cur);
     const nextPhases = { ...topic.phases, [n]: next };
     updateTopic(topic.id, isAnimation && n === 7 ? { phases: nextPhases, uploaded: next === "done" } : { phases: nextPhases });
+  };
+
+  // Jira-style Kanban movement. Dropping a topic into a phase column makes
+  // that phase the first unfinished phase; earlier phases are resolved and
+  // later phases are reset. Moving to Done resolves every phase.
+  const moveTopicToPhase = (topicId, target) => {
+    const topic = state.topics.find((item) => item.id === topicId);
+    if (!topic) return;
+    const nextPhases = { ...(topic.phases || {}) };
+    if (target === "done") {
+      PHASES.forEach((phase) => { nextPhases[phase.n] = "done"; });
+    } else {
+      const targetNumber = Number(target);
+      PHASES.forEach((phase) => {
+        const currentStatus = nextPhases[phase.n] || "pending";
+        if (phase.n < targetNumber) nextPhases[phase.n] = currentStatus === "skipped" ? "skipped" : "done";
+        else if (phase.n === targetNumber) nextPhases[phase.n] = "pending";
+        else nextPhases[phase.n] = "pending";
+      });
+    }
+    const isDone = target === "done";
+    updateTopic(topicId, {
+      phases: nextPhases,
+      ...(isAnimation && PHASES.length === 7 ? { uploaded: isDone } : {}),
+    });
+    setPhaseValidationMessage(
+      isDone
+        ? `Moved “${topic.name}” to All phases done.`
+        : `Moved “${topic.name}” to ${PHASES.find((phase) => phase.n === Number(target))?.label || "the selected phase"}. Earlier phases were resolved; later phases were reset.`
+    );
   };
 
   const addTopic = () => {
@@ -550,6 +583,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
     <span key={label} style={{ fontSize: 10, padding: "2px 7px", borderRadius: 999, border: `1px solid ${on ? "#4C9A5B" : "#33475A"}`, color: on ? "#4C9A5B" : "#6B7D8C" }}>{label}</span>
   );
   const openTopicCard = (id) => {
+    setBoardView("list");
     setFilterAccount("all");
     setFilterCompleted("all");
     setFilterUploaded("all");
@@ -794,6 +828,17 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
           <button onClick={addTopic} style={{ background: "#C9A54B", color: "#FFFFFF", border: "none", borderRadius: 4, padding: "8px 14px", fontWeight: 600, fontSize: 13 }}>+ New Topic</button>
         </div>
 
+        <div className="tracker-view-toolbar">
+          <div>
+            <div className="tracker-view-title">WORK BOARD</div>
+            <div className="tracker-view-subtitle">Drag a topic card between columns to update its workflow phase.</div>
+          </div>
+          <div className="tracker-view-switch" role="group" aria-label="Tracker view">
+            <button type="button" className={boardView === "board" ? "active" : ""} onClick={() => setBoardView("board")}>▦ Board</button>
+            <button type="button" className={boardView === "list" ? "active" : ""} onClick={() => setBoardView("list")}>☷ List</button>
+          </div>
+        </div>
+
         <div style={{ display: "flex", gap: 16, alignItems: "center", fontSize: 11, color: "#8FA5B3", marginBottom: 18, flexWrap: "wrap" }}>
           <span style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 10, height: 10, borderRadius: "50%", background: "#4C9A5B", display: "inline-block" }} /> done</span>
           <span style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 10, height: 10, borderRadius: "50%", background: "#D9A73B", display: "inline-block" }} /> in progress</span>
@@ -841,6 +886,83 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
           </button>
         )}
 
+        {boardView === "board" ? (
+          <div id="topics-grid" className="jira-board" aria-label="Topic workflow Kanban board">
+            {[...PHASES.map((phase) => ({ key: String(phase.n), title: phase.label, number: phase.n })), { key: "done", title: "All phases done", number: null }].map((column) => {
+              const columnTopics = visibleTopics.filter((topic) => {
+                const current = currentPhaseOf(topic);
+                return column.key === "done" ? current === null : current?.n === column.number;
+              });
+              const isOver = dragOverColumn === column.key;
+              return (
+                <section
+                  key={column.key}
+                  className={`jira-column${isOver ? " is-over" : ""}`}
+                  onDragOver={(event) => { event.preventDefault(); setDragOverColumn(column.key); }}
+                  onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragOverColumn(null); }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    const id = event.dataTransfer.getData("text/topic-id") || draggedTopicId;
+                    if (id) moveTopicToPhase(id, column.key);
+                    setDraggedTopicId(null);
+                    setDragOverColumn(null);
+                  }}
+                >
+                  <div className="jira-column-head">
+                    <div className="jira-column-heading">
+                      <span className={`jira-column-dot ${column.key === "done" ? "done" : ""}`} />
+                      <span>{column.number ? `${column.number}. ` : ""}{column.title}</span>
+                    </div>
+                    <span className="jira-column-count">{columnTopics.length}</span>
+                  </div>
+                  <div className="jira-column-body">
+                    {columnTopics.length === 0 && <div className="jira-empty-drop">Drop topic here</div>}
+                    {columnTopics.map((topic) => {
+                      const doneSteps = PHASES.filter((phase) => ["done", "skipped"].includes(topic.phases?.[phase.n] || "pending")).length;
+                      const current = currentPhaseOf(topic);
+                      return (
+                        <article
+                          key={topic.id}
+                          className={`jira-topic-card${draggedTopicId === topic.id ? " is-dragging" : ""}`}
+                          draggable
+                          onDragStart={(event) => {
+                            setDraggedTopicId(topic.id);
+                            event.dataTransfer.effectAllowed = "move";
+                            event.dataTransfer.setData("text/topic-id", topic.id);
+                          }}
+                          onDragEnd={() => { setDraggedTopicId(null); setDragOverColumn(null); }}
+                        >
+                          <div className="jira-topic-card-top">
+                            <span className="jira-topic-key">{topic.id}</span>
+                            <span className={`jira-topic-status${column.key === "done" ? " is-done" : ""}`}>{column.key === "done" ? "DONE" : "IN PROGRESS"}</span>
+                          </div>
+                          <div className="jira-topic-name">{topic.name}</div>
+                          <div className="jira-topic-meta">{(topic.accounts || []).length ? (topic.accounts || []).map(accountName).join(", ") : "Unassigned"}</div>
+                          <div className="jira-topic-progress">
+                            <span>{doneSteps}/{PHASES.length} phases</span>
+                            <span className="jira-progress-track"><span style={{ width: `${(doneSteps / PHASES.length) * 100}%` }} /></span>
+                          </div>
+                          <div className="jira-topic-card-actions">
+                            <button type="button" onClick={() => openTopicCard(topic.id)}>Open details ↗</button>
+                            <select
+                              aria-label={`Move ${topic.name} to another phase`}
+                              value={current ? String(current.n) : "done"}
+                              onChange={(event) => moveTopicToPhase(topic.id, event.target.value)}
+                            >
+                              {PHASES.map((phase) => <option key={phase.n} value={String(phase.n)}>{phase.n}. {phase.label}</option>)}
+                              <option value="done">All phases done</option>
+                            </select>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })}
+            {visibleTopics.length === 0 && <div className="jira-board-empty">No topics match the selected filters. Clear a filter or add a new topic.</div>}
+          </div>
+        ) : (
         <div id="topics-grid" className="topics-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 14 }}>
           {visibleTopics.length === 0 && <div style={{ gridColumn: "1 / -1", color: "#6B7D8C", fontSize: 13, padding: "20px 0" }}>No topics for this account yet. Add one above.</div>}
           {visibleTopics.map((t) => (
@@ -960,6 +1082,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
             </div>
           ))}
         </div>
+        )}
       </div>
 
       {uploadModalTopicId && (() => {
