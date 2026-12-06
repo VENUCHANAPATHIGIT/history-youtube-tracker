@@ -317,7 +317,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
     setState((s) => ({
       ...s,
       topics: [
-        { id, name: "New Topic", accounts: s.accounts[0] ? [s.accounts[0].id] : [], phases: emptyPhases(), phaseSchema: 2, animationPhaseSchema: isAnimation ? 2 : undefined, source: "", claudeChat: "", startDate: "", completionDate: "", uploadedDate: "", completed: false, ytShortCreated: false, ytMetadataCreated: false, ytThumbnailCreated: false, scheduleTime: "", closed: false, uploaded: false, uploadDetails: { link: "", publishDate: "", notes: "" }, notes: "", updated: Date.now() },
+        { id, name: "New Topic", accounts: [], phases: emptyPhases(), phaseSchema: 2, animationPhaseSchema: isAnimation ? 2 : undefined, source: "", claudeChat: "", startDate: "", completionDate: "", uploadedDate: "", completed: false, ytShortCreated: false, ytMetadataCreated: false, ytThumbnailCreated: false, scheduleTime: "", closed: false, uploaded: false, uploadDetails: { link: "", publishDate: "", notes: "" }, notes: "", updated: Date.now() },
         ...s.topics,
       ],
     }));
@@ -352,11 +352,10 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
     }
 
     const now = Date.now();
-    const accountId = state.accounts[0]?.id;
     const newTopics = uniqueNames.map((name, index) => ({
       id: `t${now}_${index}`,
       name,
-      accounts: accountId ? [accountId] : [],
+      accounts: [],
       phases: emptyPhases(),
       phaseSchema: 2,
       animationPhaseSchema: isAnimation ? 2 : undefined,
@@ -487,9 +486,12 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
 
   // ---- Summary stats ----
   const currentPhaseOf = (topic) => {
+    // A topic belongs to the first phase that is not resolved. Treat any
+    // status other than done/skipped as still open, so dashboard counts and
+    // the phase click-through always use exactly the same rule.
     for (const p of PHASES) {
-      const status = topic.phases[p.n] || "pending";
-      if (status === "pending" || status === "active") return p;
+      const status = topic.phases?.[p.n] || "pending";
+      if (status !== "done" && status !== "skipped") return p;
     }
     return null; // all phases done/skipped = fully complete
   };
@@ -526,10 +528,10 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
   const detailTopics = !trackerDetail
     ? []
     : openTopics.filter((t) => {
-        const cp = currentPhaseOf(t);
-        if (trackerDetail.type === "phase") return cp && cp.n === trackerDetail.n;
-        if (trackerDetail.type === "done") return !cp;
-        if (trackerDetail.type === "progress") return !!cp;
+        const currentPhaseNumber = currentPhaseOf(t)?.n ?? null;
+        if (trackerDetail.type === "phase") return currentPhaseNumber === Number(trackerDetail.n);
+        if (trackerDetail.type === "done") return currentPhaseNumber === null;
+        if (trackerDetail.type === "progress") return currentPhaseNumber !== null;
         return true;
       });
   const detailTitle = !trackerDetail
