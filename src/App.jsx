@@ -219,6 +219,13 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
   const [filterUploaded, setFilterUploaded] = useState("all");
   const [bulkTopicText, setBulkTopicText] = useState("");
   const [bulkTopicMessage, setBulkTopicMessage] = useState("");
+  const [selectedTopicIds, setSelectedTopicIds] = useState([]);
+  const [bulkPhase, setBulkPhase] = useState("");
+  const [bulkAccount, setBulkAccount] = useState("");
+  const [bulkAccountMode, setBulkAccountMode] = useState("add");
+  const [bulkTargetDate, setBulkTargetDate] = useState("");
+  const [bulkUploadStatus, setBulkUploadStatus] = useState("");
+  const [bulkApplyMessage, setBulkApplyMessage] = useState("");
   const [phaseValidationMessage, setPhaseValidationMessage] = useState("");
   const [accountDropdownOpen, setAccountDropdownOpen] = useState({});
   const [phasesSidebarOpen, setPhasesSidebarOpen] = useState(false);
@@ -416,6 +423,52 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
     setState((current) => ({ ...current, topics: [...newTopics, ...current.topics] }));
     setBulkTopicMessage(`${newTopics.length} topic${newTopics.length === 1 ? "" : "s"} added${duplicates ? ` · ${duplicates} duplicate${duplicates === 1 ? "" : "s"} skipped` : ""}.`);
     setBulkTopicText("");
+  };
+
+  const toggleTopicSelection = (id) => setSelectedTopicIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+  const selectVisibleTopics = () => setSelectedTopicIds((current) => {
+    const visibleIds = visibleTopics.map((topic) => topic.id);
+    return visibleIds.every((id) => current.includes(id)) ? current.filter((id) => !visibleIds.includes(id)) : [...new Set([...current, ...visibleIds])];
+  });
+  const applyBulkUpdates = () => {
+    const ids = new Set(selectedTopicIds);
+    if (!ids.size) { setBulkApplyMessage("Select at least one topic first."); return; }
+    if (!bulkPhase && !bulkAccount && !bulkTargetDate && !bulkUploadStatus) { setBulkApplyMessage("Choose at least one update to apply."); return; }
+    const now = Date.now();
+    setState((current) => ({
+      ...current,
+      topics: current.topics.map((topic) => {
+        if (!ids.has(topic.id)) return topic;
+        const patch = { updated: now };
+        if (bulkPhase) {
+          const nextPhases = { ...(topic.phases || {}) };
+          if (bulkPhase === "done") PHASES.forEach((phase) => { nextPhases[phase.n] = "done"; });
+          else PHASES.forEach((phase) => { nextPhases[phase.n] = phase.n < Number(bulkPhase) ? "done" : phase.n === Number(bulkPhase) ? "active" : "pending"; });
+          patch.phases = nextPhases;
+          if (isAnimation) patch.uploaded = bulkPhase === "done";
+        }
+        if (bulkAccount) {
+          const existing = topic.accounts || [];
+          patch.accounts = bulkAccountMode === "replace" ? [bulkAccount] : [...new Set([...existing, bulkAccount])];
+        }
+        if (bulkTargetDate) patch.completionDate = bulkTargetDate;
+        if (bulkUploadStatus) {
+          patch.uploaded = bulkUploadStatus === "uploaded";
+          if (isAnimation) {
+            patch.phases = { ...(patch.phases || topic.phases || {}), 7: bulkUploadStatus === "uploaded" ? "done" : "pending" };
+            if (bulkUploadStatus === "notUploaded") {
+              const p = { ...patch.phases };
+              if (Object.values(p).every((status, index) => index === 6 || status === "done" || status === "skipped")) p[6] = "active";
+              patch.phases = p;
+            }
+          }
+        }
+        return { ...topic, ...patch };
+      }),
+    }));
+    setBulkApplyMessage(`Applied updates to ${ids.size} selected topic${ids.size === 1 ? "" : "s"}.`);
+    setSelectedTopicIds([]);
+    setBulkPhase(""); setBulkAccount(""); setBulkTargetDate(""); setBulkUploadStatus("");
   };
 
   const removeTopic = (id) => setState((s) => ({ ...s, topics: s.topics.filter((t) => t.id !== id) }));
@@ -840,6 +893,26 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
           </div>
         </div>
 
+        {isAnimation && (
+          <section className="bulk-manager-panel" aria-label="Bulk Topic Manager">
+            <div className="bulk-manager-heading">
+              <div><span className="bulk-manager-eyebrow">ANIMATION WORKSPACE · BATCH ACTIONS</span><h2>Bulk Topic Manager</h2><p>Select topics from the board or list, then apply updates together.</p></div>
+              <div className="bulk-manager-selection"><strong>{selectedTopicIds.length}</strong><span>selected</span></div>
+            </div>
+            <div className="bulk-manager-tools">
+              <button type="button" className="bulk-manager-select" onClick={selectVisibleTopics}>{visibleTopics.length && visibleTopics.every((topic) => selectedTopicIds.includes(topic.id)) ? "Deselect visible" : "Select visible"}</button>
+              <label><span>Move to phase</span><select value={bulkPhase} onChange={(e) => setBulkPhase(e.target.value)}><option value="">No change</option>{PHASES.map((phase) => <option key={phase.n} value={String(phase.n)}>{phase.n}. {phase.label}</option>)}<option value="done">All phases done</option></select></label>
+              <label><span>Assign channel</span><select value={bulkAccount} onChange={(e) => setBulkAccount(e.target.value)}><option value="">No change</option>{state.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label>
+              <label><span>Assignment mode</span><select value={bulkAccountMode} onChange={(e) => setBulkAccountMode(e.target.value)}><option value="add">Add channel</option><option value="replace">Replace channels</option></select></label>
+              <label><span>Production target</span><input type="date" value={bulkTargetDate} onChange={(e) => setBulkTargetDate(e.target.value)} /></label>
+              <label><span>Upload status</span><select value={bulkUploadStatus} onChange={(e) => setBulkUploadStatus(e.target.value)}><option value="">No change</option><option value="uploaded">Mark uploaded</option><option value="notUploaded">Mark not uploaded</option></select></label>
+              <button type="button" className="bulk-manager-apply" onClick={applyBulkUpdates} disabled={!selectedTopicIds.length}>Apply to selected</button>
+              <button type="button" className="bulk-manager-clear" onClick={() => { setSelectedTopicIds([]); setBulkApplyMessage(""); }}>Clear selection</button>
+            </div>
+            {bulkApplyMessage && <div className="bulk-manager-message" role="status">{bulkApplyMessage}</div>}
+          </section>
+        )}
+
         <div style={{ display: "flex", gap: 16, alignItems: "center", fontSize: 11, color: "#8FA5B3", marginBottom: 18, flexWrap: "wrap" }}>
           <span style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 10, height: 10, borderRadius: "50%", background: "#4C9A5B", display: "inline-block" }} /> done</span>
           <span style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 10, height: 10, borderRadius: "50%", background: "#D9A73B", display: "inline-block" }} /> in progress</span>
@@ -934,6 +1007,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                           onDragEnd={() => { setDraggedTopicId(null); setDragOverColumn(null); }}
                         >
                           <div className="jira-topic-card-top">
+                            {isAnimation && <label className="bulk-topic-select"><input type="checkbox" checked={selectedTopicIds.includes(topic.id)} onChange={() => toggleTopicSelection(topic.id)} onClick={(event) => event.stopPropagation()} /><span>Select</span></label>}
                             <span className="jira-topic-key">{topic.id}</span>
                             <span className={`jira-topic-status${column.key === "done" ? " is-done" : ""}`}>{column.key === "done" ? "DONE" : "IN PROGRESS"}</span>
                           </div>
@@ -969,6 +1043,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
           {visibleTopics.map((t) => (
             <div key={t.id} className="topic-tile" style={{ background: "#1D2E3B", border: "1px solid #2C4053", borderRadius: 8, padding: 16, opacity: t.closed ? 0.55 : 1, minWidth: 0, overflow: "hidden", overflowWrap: "anywhere" }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+                {isAnimation && <label className="bulk-topic-select"><input type="checkbox" checked={selectedTopicIds.includes(t.id)} onChange={() => toggleTopicSelection(t.id)} /><span>Select</span></label>}
                 <input value={t.name} onChange={(e) => updateTopic(t.id, { name: e.target.value })} style={{ fontFamily: "'Fraunces', Georgia, serif", fontSize: 17, fontWeight: 600, flex: "1 1 100px", minWidth: 0, border: "none", background: "transparent", padding: "2px 0" }} />
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   <button onClick={() => toggleClosed(t.id)} style={{ background: t.closed ? "#2C4053" : "transparent", border: "1px solid #3D5468", color: t.closed ? "#8FA5B3" : "#C9A54B", borderRadius: 4, padding: "5px 9px", fontSize: 12 }}>{t.closed ? "Reopen" : "Close"}</button>
@@ -1562,7 +1637,7 @@ export default function App() {
     <div className={`studio-app theme-${theme}`} data-theme={theme}>
       <NavShell page={page} onNavigate={setPage} theme={theme} onToggleTheme={() => setTheme((current) => current === "dark" ? "light" : "dark")} />
       <main className="studio-main">
-        <div key={page} className="page-transition studio-page-content">
+        <div key={page} className={`page-transition studio-page-content${page.startsWith("animation") ? " animation-workspace" : ""}`}>
           {page === "home" && <HomePage onNavigate={setPage} />}
           {page === "animationCommand" && <AnimationCommandCenter user={user} onNavigate={setPage} onOpenTopic={openAnimationTopic} />}
           {page === "animationCalendar" && <AnimationProductionCalendar user={user} onOpenTopic={(topicId) => { if (topicId) openAnimationTopic(topicId); else setPage("animation"); }} />}
