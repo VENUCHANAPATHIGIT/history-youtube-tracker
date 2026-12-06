@@ -22,13 +22,15 @@ const PHASES = [
 
 const emptyPhases = () => ({ 1: "pending", 2: "pending", 3: "pending", 4: "pending", 5: "pending", 6: "pending", 7: "pending", 8: "pending" });
 
-// The Animation Channel Content is a clone of the ledger: same layout and phases, its own separate data.
-// To switch it to the 4 yes/no steps instead, set `phases: ANIMATION_PHASES` and `yesNoPhases: true` below.
+// Animation Channel Content has its own six-step production workflow and separate data.
 const ANIMATION_PHASES = [
-  { n: 1, label: "Topic script" },
-  { n: 2, label: "Script changed to audio" },
-  { n: 3, label: "Video generated?" },
-  { n: 4, label: "SEO done?" },
+  { n: 1, label: "Script created" },
+  { n: 2, label: "Speech generated" },
+  { n: 3, label: "Animation generated" },
+  { n: 4, label: "Video edit" },
+  { n: 5, label: "SEO created for Instagram" },
+  { n: 6, label: "SEO created for YouTube" },
+  { n: 7, label: "Uploaded" },
 ];
 const TRACKER_VARIANTS = {
   history: {
@@ -43,7 +45,7 @@ const TRACKER_VARIANTS = {
     eyebrow: "ANIMATION CHANNEL · PRODUCTION LEDGER",
     heading: "Animation Channel Content",
     backupPrefix: "animation-channel-backup",
-    phases: PHASES,
+    phases: ANIMATION_PHASES,
     yesNoPhases: false,
   },
 };
@@ -92,7 +94,7 @@ function timeAgo(ts) {
 
 // Brings older saved topics up to the current shape: single `account` -> `accounts`
 // array, and adds uploaded/uploadDetails if missing. Safe to run on already-migrated data.
-function migrateTopics(topics, keepPhases = false) {
+function migrateTopics(topics, keepPhases = false, isAnimation = false) {
   return (topics || []).map((t) => {
     const next = { ...t };
     if (!next.accounts) {
@@ -101,15 +103,42 @@ function migrateTopics(topics, keepPhases = false) {
     if (next.uploaded === undefined) next.uploaded = false;
     if (!next.uploadDetails) next.uploadDetails = { link: "", publishDate: "", notes: "" };
     if (next.claudeChat === undefined) next.claudeChat = "";
-    if (!next.seo) next.seo = { title: "", description: "", tags: "", hashtags: "", pinnedComment: "" };
     if (next.uploadedDate === undefined) next.uploadedDate = "";
     if (next.completed === undefined) next.completed = false;
     if (next.ytShortCreated === undefined) next.ytShortCreated = false;
     if (next.ytMetadataCreated === undefined) next.ytMetadataCreated = false;
     if (next.ytThumbnailCreated === undefined) next.ytThumbnailCreated = false;
     if (next.scheduleTime === undefined) next.scheduleTime = "";
+    // Migrate animation topics to the seven-step workflow. Schema 1 is the
+    // previously shipped six-step layout, so preserve its statuses while
+    // inserting the new Video edit phase before both SEO phases.
+    if (isAnimation && next.animationPhaseSchema !== 2) {
+      const old = next.phases || {};
+      if (next.animationPhaseSchema === 1) {
+        next.phases = {
+          1: old[1] || "pending",
+          2: old[2] || "pending",
+          3: old[3] || "pending",
+          4: "pending", // newly added Video edit phase
+          5: old[4] || "pending",
+          6: old[5] || "pending",
+          7: next.uploaded ? "done" : (old[6] || "pending"),
+        };
+      } else {
+        next.phases = {
+          1: old[2] || "pending", // script generation
+          2: "pending",           // speech generation is newly tracked
+          3: old[6] || "pending", // animation generated
+          4: "pending",           // video edit
+          5: "pending",           // Instagram SEO
+          6: "pending",           // YouTube SEO
+          7: next.uploaded ? "done" : "pending",
+        };
+      }
+      next.animationPhaseSchema = 2;
+    }
     // One-time remap from the old 10-phase list to the new 8-phase list, keeping progress.
-    if (!keepPhases && next.phaseSchema !== 2) {
+    if (!isAnimation && !keepPhases && next.phaseSchema !== 2) {
       const old = next.phases || {};
       const g = (n) => old[n] || "pending";
       next.phases = { 1: g(1), 2: g(2), 3: g(4), 4: g(5), 5: g(6), 6: g(8), 7: g(7), 8: next.ytThumbnailCreated ? "done" : "pending" };
@@ -187,13 +216,12 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
   const [filterTopic, setFilterTopic] = useState("all");
   const [filterCompleted, setFilterCompleted] = useState("all");
   const [filterUploaded, setFilterUploaded] = useState("all");
-  const [checklistOpen, setChecklistOpen] = useState({}); // topic id -> bool, defaults to collapsed
-  const toggleChecklist = (topicId) => setChecklistOpen((c) => ({ ...c, [topicId]: !c[topicId] }));
+  const [bulkTopicText, setBulkTopicText] = useState("");
+  const [bulkTopicMessage, setBulkTopicMessage] = useState("");
+  const [accountDropdownOpen, setAccountDropdownOpen] = useState({});
   const [phasesSidebarOpen, setPhasesSidebarOpen] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(true);
   const [trackerDetail, setTrackerDetail] = useState(null); // {type:"phase",n} | {type:"all"|"done"|"progress"}
-  const [bulkTopicText, setBulkTopicText] = useState("");
-  const [bulkTopicMessage, setBulkTopicMessage] = useState("");
 
   useEffect(() => {
     if (focusTopicId) {
@@ -216,7 +244,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
       const snap = await getDoc(docRef.current);
       if (snap.exists()) {
         const data = snap.data();
-        data.topics = migrateTopics(data.topics, isAnimation);
+        data.topics = migrateTopics(data.topics, isAnimation, isAnimation);
         setState(data);
       } else {
         const seed = seedState(variant);
@@ -232,7 +260,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
         }
         if (snap2.exists()) {
           const data2 = snap2.data();
-          data2.topics = migrateTopics(data2.topics, isAnimation);
+          data2.topics = migrateTopics(data2.topics, isAnimation, isAnimation);
           setState(data2);
           setSyncFlash("updated from another device");
           setTimeout(() => setSyncFlash(""), 2500);
@@ -254,7 +282,6 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
     }, 400);
     return () => clearTimeout(saveTimer.current);
   }, [state, loaded]);
-
 
   const updateTopic = useCallback((id, patch) => {
     setState((s) => ({
@@ -282,7 +309,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
         }
       });
     }
-    updateTopic(topic.id, { phases: nextPhases });
+    updateTopic(topic.id, isAnimation && n === 7 ? { phases: nextPhases, uploaded: next === "done" } : { phases: nextPhases });
   };
 
   const addTopic = () => {
@@ -290,32 +317,69 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
     setState((s) => ({
       ...s,
       topics: [
-        { id, name: "New Topic", accounts: s.accounts[0] ? [s.accounts[0].id] : [], phases: emptyPhases(), phaseSchema: 2, source: "", claudeChat: "", startDate: "", completionDate: "", uploadedDate: "", completed: false, ytShortCreated: false, ytMetadataCreated: false, ytThumbnailCreated: false, scheduleTime: "", closed: false, uploaded: false, uploadDetails: { link: "", publishDate: "", notes: "" }, notes: "", seo: { title: "", description: "", tags: "", hashtags: "", pinnedComment: "" }, updated: Date.now() },
+        { id, name: "New Topic", accounts: s.accounts[0] ? [s.accounts[0].id] : [], phases: emptyPhases(), phaseSchema: 2, animationPhaseSchema: isAnimation ? 2 : undefined, source: "", claudeChat: "", startDate: "", completionDate: "", uploadedDate: "", completed: false, ytShortCreated: false, ytMetadataCreated: false, ytThumbnailCreated: false, scheduleTime: "", closed: false, uploaded: false, uploadDetails: { link: "", publishDate: "", notes: "" }, notes: "", updated: Date.now() },
         ...s.topics,
       ],
     }));
   };
 
+  // Level 1 bulk creator: one topic per line, no AI/API required.
   const addBulkTopics = () => {
-    const names = [...new Set(bulkTopicText.split(/\r?\n/).map((name) => name.trim()).filter(Boolean))];
-    if (!names.length) { setBulkTopicMessage("Paste at least one topic name, one per line."); return; }
-    const existing = new Set(state.topics.map((t) => (t.name || "").trim().toLocaleLowerCase()));
-    const fresh = names.filter((name) => !existing.has(name.toLocaleLowerCase()));
-    const duplicates = names.length - fresh.length;
-    if (!fresh.length) { setBulkTopicMessage(`No new topics added. ${duplicates} already exist in your ledger.`); return; }
+    const names = bulkTopicText
+      .split(/\r?\n/)
+      .map((name) => name.trim())
+      .filter(Boolean);
+    if (!names.length) {
+      setBulkTopicMessage("Paste at least one topic name first.");
+      return;
+    }
+
+    const seen = new Set(state.topics.map((topic) => (topic.name || "").trim().toLocaleLowerCase()));
+    const uniqueNames = [];
+    let duplicates = 0;
+    names.forEach((name) => {
+      const key = name.toLocaleLowerCase();
+      if (seen.has(key)) duplicates += 1;
+      else {
+        seen.add(key);
+        uniqueNames.push(name);
+      }
+    });
+
+    if (!uniqueNames.length) {
+      setBulkTopicMessage(`No new topics added. ${duplicates} duplicate${duplicates === 1 ? " was" : "s were"} skipped.`);
+      return;
+    }
+
     const now = Date.now();
-    const newTopics = fresh.map((name, index) => ({
-      id: `t${now}_${index}_${Math.random().toString(36).slice(2, 7)}`,
+    const accountId = state.accounts[0]?.id;
+    const newTopics = uniqueNames.map((name, index) => ({
+      id: `t${now}_${index}`,
       name,
-      accounts: state.accounts[0] ? [state.accounts[0].id] : [],
-      phases: emptyPhases(), phaseSchema: 2, source: "", claudeChat: "", startDate: "", completionDate: "", uploadedDate: "",
-      completed: false, ytShortCreated: false, ytMetadataCreated: false, ytThumbnailCreated: false, scheduleTime: "",
-      closed: false, uploaded: false, uploadDetails: { link: "", publishDate: "", notes: "" }, notes: "",
-      seo: { title: "", description: "", tags: "", hashtags: "", pinnedComment: "" }, updated: now + index,
+      accounts: accountId ? [accountId] : [],
+      phases: emptyPhases(),
+      phaseSchema: 2,
+      animationPhaseSchema: isAnimation ? 2 : undefined,
+      source: "",
+      claudeChat: "",
+      startDate: "",
+      completionDate: "",
+      uploadedDate: "",
+      completed: false,
+      ytShortCreated: false,
+      ytMetadataCreated: false,
+      ytThumbnailCreated: false,
+      scheduleTime: "",
+      closed: false,
+      uploaded: false,
+      uploadDetails: { link: "", publishDate: "", notes: "" },
+      notes: "",
+      updated: now + index,
     }));
+
     setState((current) => ({ ...current, topics: [...newTopics, ...current.topics] }));
+    setBulkTopicMessage(`${newTopics.length} topic${newTopics.length === 1 ? "" : "s"} added${duplicates ? ` · ${duplicates} duplicate${duplicates === 1 ? "" : "s"} skipped` : ""}.`);
     setBulkTopicText("");
-    setBulkTopicMessage(`Added ${fresh.length} topic${fresh.length === 1 ? "" : "s"}${duplicates ? ` · skipped ${duplicates} duplicate${duplicates === 1 ? "" : "s"}` : ""}.`);
   };
 
   const removeTopic = (id) => setState((s) => ({ ...s, topics: s.topics.filter((t) => t.id !== id) }));
@@ -377,7 +441,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
       try {
         const parsed = JSON.parse(reader.result);
         if (!parsed.accounts || !parsed.topics) throw new Error("bad shape");
-        parsed.topics = migrateTopics(parsed.topics, isAnimation);
+        parsed.topics = migrateTopics(parsed.topics, isAnimation, isAnimation);
         setState(parsed);
       } catch {
         alert("That file doesn't look like a valid backup — restore cancelled.");
@@ -516,15 +580,31 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
         </div>
 
         {isAnimation && (
-          <section style={{ background: "linear-gradient(145deg, #1B303D 0%, #172936 100%)", border: "1px solid #385466", borderRadius: 12, padding: 16, marginBottom: 18 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: ".1em", color: "#D9B85D", marginBottom: 6 }}>BULK TOPIC CREATOR</div>
-            <div style={{ fontSize: 12, color: "#9FB0BA", marginBottom: 10 }}>Paste topic names below — one topic per line. Existing topics and duplicates in the pasted list are skipped.</div>
-            <textarea value={bulkTopicText} onChange={(e) => { setBulkTopicText(e.target.value); setBulkTopicMessage(""); }} placeholder={"How Does an Automatic Washing Machine Work?\nHow Does a Refrigerator Work?\nHow Does GPS Work?"} rows={5} style={{ width: "100%", resize: "vertical", boxSizing: "border-box", background: "#101D26", border: "1px solid #3D5969", borderRadius: 8, color: "#E9E1CC", padding: 12, fontSize: 13, lineHeight: 1.6, marginBottom: 10 }} />
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-              <span style={{ fontSize: 11, color: "#8FA5B3" }}>{bulkTopicText.split(/\r?\n/).filter((line) => line.trim()).length} topic names entered</span>
-              <button onClick={addBulkTopics} disabled={!bulkTopicText.trim()} style={{ background: "#C9A54B", color: "#17232D", border: "none", borderRadius: 7, padding: "9px 15px", fontWeight: 700, fontSize: 12, cursor: bulkTopicText.trim() ? "pointer" : "not-allowed", opacity: bulkTopicText.trim() ? 1 : .5 }}>＋ Add All Topics</button>
+          <section className="bulk-topic-creator" aria-label="Bulk Topic Creator">
+            <div className="bulk-topic-heading">
+              <div>
+                <div className="bulk-topic-eyebrow">SAVE TIME · CREATE MULTIPLE ENTRIES</div>
+                <h2>Bulk Topic Creator</h2>
+                <p>Paste your topic names below, one topic per line. Existing and repeated names are skipped automatically.</p>
+              </div>
+              <span className="bulk-topic-count">Animation Content</span>
             </div>
-            {bulkTopicMessage && <div role="status" style={{ fontSize: 12, color: "#9FD3A8", marginTop: 10 }}>{bulkTopicMessage}</div>}
+            <textarea
+              className="bulk-topic-input"
+              value={bulkTopicText}
+              onChange={(e) => { setBulkTopicText(e.target.value); setBulkTopicMessage(""); }}
+              placeholder={"How Does an Automatic Washing Machine Work?\nHow Does a Refrigerator Work?\nHow Does GPS Work?"}
+              rows={5}
+              aria-label="Enter topic names, one per line"
+            />
+            <div className="bulk-topic-actions">
+              <span className="bulk-topic-hint">{bulkTopicText.split(/\r?\n/).filter((line) => line.trim()).length} topic names detected</span>
+              <div className="bulk-topic-action-buttons">
+                <button type="button" className="bulk-topic-clear" onClick={() => { setBulkTopicText(""); setBulkTopicMessage(""); }}>Clear</button>
+                <button type="button" className="bulk-topic-add" onClick={addBulkTopics}>＋ Add All Topics</button>
+              </div>
+            </div>
+            {bulkTopicMessage && <div className="bulk-topic-message" role="status">{bulkTopicMessage}</div>}
           </section>
         )}
 
@@ -632,7 +712,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                         {chip("Metadata", !!t.ytMetadataCreated)}
                         {chip("Thumbnail", !!t.ytThumbnailCreated)}
                       </div>
-                      {!isAnimation && t.notes && (
+                      {t.notes && (
                         <div style={{ fontSize: 11, color: "#8FA5B3", marginBottom: 8, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{t.notes}</div>
                       )}
                       <button
@@ -673,8 +753,6 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
         </div>
           )}
         </div>
-
-
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, gap: 8, flexWrap: "wrap" }}>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -753,7 +831,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
         <div id="topics-grid" className="topics-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 14 }}>
           {visibleTopics.length === 0 && <div style={{ gridColumn: "1 / -1", color: "#6B7D8C", fontSize: 13, padding: "20px 0" }}>No topics for this account yet. Add one above.</div>}
           {visibleTopics.map((t) => (
-            <div key={t.id} className={`topic-tile ${isAnimation ? "animation-topic-tile" : ""}`} style={{ background: isAnimation ? "linear-gradient(145deg, #203747 0%, #172936 100%)" : "#1D2E3B", border: `1px solid ${isAnimation ? "#3A5968" : "#2C4053"}`, borderRadius: isAnimation ? 12 : 8, padding: isAnimation ? 18 : 16, boxShadow: isAnimation ? "0 8px 22px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.025)" : "none", opacity: t.closed ? 0.55 : 1, minWidth: 0, overflow: "hidden", overflowWrap: "anywhere" }}>
+            <div key={t.id} className="topic-tile" style={{ background: "#1D2E3B", border: "1px solid #2C4053", borderRadius: 8, padding: 16, opacity: t.closed ? 0.55 : 1, minWidth: 0, overflow: "hidden", overflowWrap: "anywhere" }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
                 <input value={t.name} onChange={(e) => updateTopic(t.id, { name: e.target.value })} style={{ fontFamily: "'Fraunces', Georgia, serif", fontSize: 17, fontWeight: 600, flex: "1 1 100px", minWidth: 0, border: "none", background: "transparent", padding: "2px 0" }} />
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -762,24 +840,16 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                 </div>
               </div>
 
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
-                {state.accounts.map((a) => {
-                  const active = (t.accounts || []).includes(a.id);
-                  return (
-                    <button
-                      key={a.id}
-                      onClick={() => toggleTopicAccount(t.id, a.id)}
-                      style={{
-                        fontSize: 11, borderRadius: 4, padding: "4px 9px", cursor: "pointer",
-                        background: active ? "#C9A54B" : "transparent",
-                        color: active ? "#FFFFFF" : "#8FA5B3",
-                        border: `1px solid ${active ? "#C9A54B" : "#3D5468"}`,
-                      }}
-                    >
-                      {a.name}
-                    </button>
-                  );
-                })}
+              <div style={{ marginBottom: 12 }}>
+                <div style={{ fontSize: 10, color: "#6B7D8C", marginBottom: 5 }}>ACCOUNTS — SELECT ONE OR MORE</div>
+                <div className="topic-account-scroll" style={{ maxHeight: 92, overflowY: "scroll", overscrollBehavior: "contain", background: "#14212B", border: "1px solid #3D5468", borderRadius: 5, padding: "5px 8px" }}>
+                  {state.accounts.map((a) => (
+                    <label key={a.id} style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 27, fontSize: 11, color: "#B9C3CB", cursor: "pointer" }}>
+                      <input type="checkbox" checked={(t.accounts || []).includes(a.id)} onChange={() => toggleTopicAccount(t.id, a.id)} />
+                      <span>{a.name}</span>
+                    </label>
+                  ))}
+                </div>
               </div>
 
               {yesNo ? (
@@ -827,9 +897,8 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
               </div>
               )}
 
-              <div style={{ display: isAnimation ? "grid" : "contents", gridTemplateColumns: isAnimation ? "repeat(2, minmax(0, 1fr))" : undefined, gap: isAnimation ? 10 : undefined, marginBottom: isAnimation ? 14 : 0 }}>
-              <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: isAnimation ? 0 : 12, padding: isAnimation ? "10px 11px" : 0, border: isAnimation ? "1px solid #385466" : "none", borderRadius: 9, background: isAnimation ? "rgba(12,24,34,.38)" : "transparent", minWidth: 0 }}>
-                <div style={{ fontSize: 10, color: "#8FA5B3", letterSpacing: ".04em" }} title="Yes makes this topic selectable in the Upload Schedule page's add-topic picker">TOPIC COMPLETED</div>
+              <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
+                <div style={{ fontSize: 10, color: "#6B7D8C" }} title="Yes makes this topic selectable in the Upload Schedule page's add-topic picker">TOPIC COMPLETED</div>
                 <div style={{ display: "flex", border: "1px solid #33475A", borderRadius: 999, overflow: "hidden" }}>
                   <button
                     onClick={() => updateTopic(t.id, { completed: false })}
@@ -846,60 +915,17 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                 </div>
               </div>
 
-              <div style={{ marginBottom: 12 }}>
-                <button
-                  onClick={() => toggleChecklist(t.id)}
-                  style={{ display: "flex", alignItems: "center", gap: 6, background: "transparent", border: "none", cursor: "pointer", padding: 0, width: "fit-content" }}
-                >
-                  <span style={{ fontSize: 10, color: "#6B7D8C" }}>{checklistOpen[t.id] ? "▾" : "▸"} YOUTUBE CHECKLIST</span>
-                  <span style={{ fontSize: 10, color: "#5A6E7C" }}>
-                    ({[t.ytShortCreated, t.ytMetadataCreated, t.ytThumbnailCreated].filter(Boolean).length}/3)
-                  </span>
-                </button>
-                {checklistOpen[t.id] && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8, paddingLeft: 4 }}>
-                    <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", width: "fit-content" }}>
-                      <input
-                        type="checkbox"
-                        checked={!!t.ytShortCreated}
-                        onChange={(e) => updateTopic(t.id, { ytShortCreated: e.target.checked })}
-                        style={{ width: 14, height: 14 }}
-                      />
-                      <span style={{ fontSize: 12, color: "#B9C3CB" }}>YouTube Short created?</span>
-                    </label>
-                    <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", width: "fit-content" }}>
-                      <input
-                        type="checkbox"
-                        checked={!!t.ytMetadataCreated}
-                        onChange={(e) => updateTopic(t.id, { ytMetadataCreated: e.target.checked })}
-                        style={{ width: 14, height: 14 }}
-                      />
-                      <span style={{ fontSize: 12, color: "#B9C3CB" }}>YouTube metadata created?</span>
-                    </label>
-                    <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", width: "fit-content" }}>
-                      <input
-                        type="checkbox"
-                        checked={!!t.ytThumbnailCreated}
-                        onChange={(e) => updateTopic(t.id, { ytThumbnailCreated: e.target.checked })}
-                        style={{ width: 14, height: 14 }}
-                      />
-                      <span style={{ fontSize: 12, color: "#B9C3CB" }}>YouTube thumbnail created?</span>
-                    </label>
-                  </div>
-                )}
-              </div>
-
-              <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: isAnimation ? 0 : 12, padding: isAnimation ? "10px 11px" : 0, border: isAnimation ? "1px solid #385466" : "none", borderRadius: 9, background: isAnimation ? "rgba(12,24,34,.38)" : "transparent", minWidth: 0 }}>
-                <div style={{ fontSize: 10, color: "#8FA5B3", letterSpacing: ".04em" }}>UPLOAD STATUS</div>
+              <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
+                <div style={{ fontSize: 10, color: "#6B7D8C" }}>{isAnimation ? "UPLOAD STATUS" : "YOUTUBE STATUS"}</div>
                 <div style={{ display: "flex", border: "1px solid #33475A", borderRadius: 999, overflow: "hidden" }}>
                   <button
-                    onClick={() => updateTopic(t.id, { uploaded: false })}
+                    onClick={() => updateTopic(t.id, isAnimation ? { uploaded: false, phases: { ...t.phases, 7: "pending" } } : { uploaded: false })}
                     style={{ fontSize: 11, padding: "5px 12px", border: "none", background: !t.uploaded ? "#2C4053" : "transparent", color: !t.uploaded ? "#E9E1CC" : "#6B7D8C" }}
                   >
                     Not Uploaded
                   </button>
                   <button
-                    onClick={() => { updateTopic(t.id, { uploaded: true }); setUploadModalTopicId(t.id); }}
+                    onClick={() => { updateTopic(t.id, isAnimation ? { uploaded: true, phases: { ...t.phases, 7: "done" } } : { uploaded: true }); setUploadModalTopicId(t.id); }}
                     style={{ fontSize: 11, padding: "5px 12px", border: "none", background: t.uploaded ? "#4C9A5B" : "transparent", color: t.uploaded ? "#FFFFFF" : "#6B7D8C" }}
                   >
                     Uploaded
@@ -911,61 +937,8 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                   </button>
                 )}
               </div>
-              </div>
 
-              {isAnimation && (() => {
-                const seo = t.seo || {};
-                const seoField = (key, value) => updateTopic(t.id, { seo: { ...seo, [key]: value } });
-                const fieldStyle = { width: "100%", boxSizing: "border-box", background: "#14212B", color: "#E9E1CC", border: "1px solid #385466", borderRadius: 7, padding: "9px 10px", font: "inherit", fontSize: 12, resize: "vertical" };
-                const labelStyle = { display: "block", color: "#AFC0CA", fontSize: 10, letterSpacing: ".06em", marginBottom: 5 };
-                return (
-                  <section style={{ marginBottom: 13, padding: 13, border: "1px solid #527184", borderRadius: 10, background: "linear-gradient(145deg, rgba(24,48,63,.9), rgba(13,27,38,.72))" }}>
-                    <div style={{ fontSize: 11, letterSpacing: ".12em", color: "#D9B85D", fontWeight: 700, marginBottom: 12 }}>SEO</div>
-                    <div style={{ marginBottom: 10 }}>
-                      <label style={labelStyle}>TITLE</label>
-                      <input value={seo.title || ""} onChange={(e) => seoField("title", e.target.value)} placeholder="Enter video title" style={fieldStyle} />
-                    </div>
-                    <div style={{ marginBottom: 10 }}>
-                      <label style={labelStyle}>DESCRIPTION</label>
-                      <textarea value={seo.description || ""} onChange={(e) => seoField("description", e.target.value)} placeholder="Enter video description" rows={4} style={fieldStyle} />
-                    </div>
-                    <div style={{ marginBottom: 10 }}>
-                      <label style={labelStyle}>TAGS</label>
-                      <textarea value={seo.tags || ""} onChange={(e) => seoField("tags", e.target.value)} placeholder="Enter tags, separated by commas" rows={2} style={fieldStyle} />
-                    </div>
-                    <div style={{ marginBottom: 10 }}>
-                      <label style={labelStyle}>HASHTAGS</label>
-                      <input value={seo.hashtags || ""} onChange={(e) => seoField("hashtags", e.target.value)} placeholder="#History #Science #Telugu" style={fieldStyle} />
-                    </div>
-                    <div>
-                      <label style={labelStyle}>PINNED COMMENT</label>
-                      <textarea value={seo.pinnedComment || ""} onChange={(e) => seoField("pinnedComment", e.target.value)} placeholder="Enter pinned comment" rows={3} style={fieldStyle} />
-                    </div>
-                  </section>
-                );
-              })()}
-
-              {!isAnimation && <textarea value={t.notes || ""} onChange={(e) => updateTopic(t.id, { notes: e.target.value })} placeholder="Notes — blockers, decisions pending, rate limits hit…" style={{ width: "100%" }} />}
-
-              <div style={{ marginTop: 10 }}>
-                <div style={{ fontSize: 10, color: "#6B7D8C", marginBottom: 3 }}>SOURCE</div>
-                <textarea
-                  value={t.source || ""}
-                  onChange={(e) => updateTopic(t.id, { source: e.target.value })}
-                  placeholder="Where you gathered info from — book, site, paper, documentary…"
-                  style={{ width: "100%", minHeight: 34 }}
-                />
-              </div>
-
-              <div style={{ marginTop: 10 }}>
-                <div style={{ fontSize: 10, color: "#6B7D8C", marginBottom: 3 }}>CLAUDE CHAT USED FOR PROMPTS</div>
-                <input
-                  value={t.claudeChat || ""}
-                  onChange={(e) => updateTopic(t.id, { claudeChat: e.target.value })}
-                  placeholder="Link to the Claude conversation used to generate this topic's prompts"
-                  style={{ width: "100%" }}
-                />
-              </div>
+              <textarea value={t.notes} onChange={(e) => updateTopic(t.id, { notes: e.target.value })} placeholder="Notes — blockers, decisions pending, rate limits hit…" style={{ width: "100%" }} />
 
               <div style={{ fontSize: 10, color: "#5A6E7C", marginTop: 8, textAlign: "right" }}>updated {timeAgo(t.updated)}</div>
             </div>
@@ -1007,7 +980,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                   style={{ width: "100%" }}
                 />
               </div>
-              {!isAnimation && <div style={{ marginBottom: 16 }}>
+              <div style={{ marginBottom: 16 }}>
                 <div style={{ fontSize: 10, color: "#6B7D8C", marginBottom: 3 }}>NOTES</div>
                 <textarea
                   value={details.notes}
@@ -1015,7 +988,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                   placeholder="Performance notes, thumbnail version, anything worth remembering…"
                   style={{ width: "100%", minHeight: 70 }}
                 />
-              </div>}
+              </div>
               <button
                 onClick={() => setUploadModalTopicId(null)}
                 style={{ width: "100%", background: "#C9A54B", color: "#FFFFFF", border: "none", borderRadius: 4, padding: 10, fontWeight: 600, fontSize: 13 }}
@@ -1124,6 +1097,7 @@ function AppIcon({ name }) {
     animation: (<><circle cx="12" cy="12" r="9" /><path d="M10 8.5l6 3.5-6 3.5z" /></>),
     flow: (<><ellipse cx="12" cy="6" rx="8" ry="3" /><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6" /><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" /></>),
     schedule: (<><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>),
+    animationSchedule: (<><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /><path d="M8 14h3M8 17h6" /></>),
     envgen: (<><path d="M3 20l6-10 4 6 3-4 5 8H3z" /><circle cx="17" cy="7" r="2" /></>),
     scenegen: (<><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="M21 16l-5-5-8 9" /></>),
     videogen: (<><rect x="3" y="5" width="14" height="14" rx="2" /><path d="M17 10l4-2v8l-4-2" /></>),
@@ -1140,6 +1114,7 @@ const HOME_APPS = [
   { id: "animation", tag: "TRACK", title: "Animation Channel Content", desc: "A clone of the Production Ledger for the animation channel, with its own separate topics and accounts." },
   { id: "flow", tag: "PLAN", title: "Flow Credits Planner", desc: "Split a script's scenes across your Google Flow accounts and track credits." },
   { id: "schedule", tag: "PUBLISH", title: "Upload Schedule", desc: "Calendar and list of planned and actual YouTube upload dates." },
+  { id: "animationSchedule", tag: "PUBLISH", title: "2D Animation Upload Schedule", desc: "Daily Shorts upload calendar for the 2D Animation channel." },
   { id: "envgen", tag: "GENERATE", title: "Environment Prompt Generator", desc: "Fill in environment name/prompt pairs and get the full Flow master template." },
   { id: "scenegen", tag: "GENERATE", title: "Scene Image Prompt Generator", desc: "Paste your scene prompts and get the batch-processing master template." },
   { id: "videogen", tag: "GENERATE", title: "Image-to-Video Prompt Generator", desc: "Paste your S# video prompts and get the Phase 7 master template." },
@@ -1179,6 +1154,7 @@ function NavShell({ page, onNavigate }) {
     { id: "animation", label: "Animation Channel Content" },
     { id: "flow", label: "Flow Credits Planner" },
     { id: "schedule", label: "Upload Schedule" },
+    { id: "animationSchedule", label: "2D Animation Upload Schedule" },
     { id: "envgen", label: "Environment Prompt Generator" },
     { id: "scenegen", label: "Scene Image Prompt Generator" },
     { id: "videogen", label: "Image-to-Video Prompt Generator" },
@@ -1275,6 +1251,7 @@ export default function App() {
         {page === "animation" && <Tracker user={user} variant="animation" />}
         {page === "flow" && <FlowPlanner user={user} />}
         {page === "schedule" && <SchedulePage user={user} onOpenTopic={openTopicInLedger} />}
+        {page === "animationSchedule" && <SchedulePage user={user} variant="animation" onOpenTopic={(topicId) => { setFocusTopicId(topicId); setPage("animation"); }} />}
         {page === "envgen" && <EnvPromptGenerator user={user} />}
         {page === "scenegen" && <ScenePromptGenerator user={user} />}
         {page === "videogen" && <VideoPromptGenerator user={user} />}
