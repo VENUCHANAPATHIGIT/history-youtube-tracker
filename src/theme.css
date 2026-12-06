@@ -1102,3 +1102,10 @@ body::before { display: none !important; }
 .studio-app .activity-toolbar select{background:var(--studio-panel-raised);color:var(--studio-text);border-color:var(--studio-border)}
 .studio-app .studio-command-trigger{background:var(--studio-panel-raised);color:var(--studio-text);border-color:var(--studio-border)}
 .studio-app .board-search-input{background:var(--studio-panel-raised)!important;color:var(--studio-text)!important;border-color:var(--studio-border)!important}
+
+/* Topic Detail Drawer — editable SEO metadata fields */
+.topic-drawer-seo-section{display:flex;flex-direction:column;gap:12px}
+.topic-drawer-seo-section .topic-drawer-section-title{margin-bottom:0}
+.topic-drawer-seo-field{display:flex;flex-direction:column;gap:6px;color:var(--studio-muted);font-size:10px;font-weight:750}
+.topic-drawer-seo-field .topic-drawer-notes{min-height:72px;resize:vertical;line-height:1.55;font-weight:450}
+.topic-drawer-seo-field textarea:focus{outline:2px solid var(--studio-accent);outline-offset:1px;border-color:var(--studio-accent)}

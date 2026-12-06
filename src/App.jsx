@@ -1217,6 +1217,28 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                   <div className="topic-drawer-accounts">{accounts.map((account) => <label key={account.id}><input type="checkbox" checked={(topic.accounts || []).includes(account.id)} onChange={() => toggleTopicAccount(topic.id, account.id)}/><span>{account.name}</span></label>)}</div>
                   {!(topic.accounts || []).length && <small className="topic-drawer-muted">No account assigned</small>}
                 </section>
+                <section className="topic-drawer-section topic-drawer-seo-section">
+                  <div className="topic-drawer-section-title">YOUTUBE SHORTS SEO</div>
+                  {[
+                    ["youtubeDescription", "YouTube Description", "Write the YouTube Shorts description…", 5],
+                    ["youtubeHashtags", "YouTube Hashtags", "#Shorts #Science #Telugu…", 3],
+                    ["youtubeTags", "YouTube Tags", "Add comma-separated YouTube tags…", 3],
+                    ["seoKeywords", "SEO Keywords", "Add searchable keywords, separated by commas…", 3],
+                    ["pinnedComment", "Pinned Comment", "Write the comment to pin under the Short…", 3],
+                  ].map(([key, label, placeholder, rows]) => (
+                    <label className="topic-drawer-seo-field" key={key}>
+                      <span>{label}</span>
+                      <textarea className="topic-drawer-notes" value={topic.seo?.[key] || ""} onChange={(event) => updateTopic(topic.id, { seo: { ...(topic.seo || {}), [key]: event.target.value } })} placeholder={placeholder} rows={rows}/>
+                    </label>
+                  ))}
+                </section>
+                <section className="topic-drawer-section topic-drawer-seo-section">
+                  <div className="topic-drawer-section-title">INSTAGRAM REELS SEO</div>
+                  <label className="topic-drawer-seo-field">
+                    <span>Caption</span>
+                    <textarea className="topic-drawer-notes" value={topic.seo?.instagramCaption || ""} onChange={(event) => updateTopic(topic.id, { seo: { ...(topic.seo || {}), instagramCaption: event.target.value } })} placeholder="Write the Instagram Reels caption…" rows={5}/>
+                  </label>
+                </section>
                 <section className="topic-drawer-section">
                   <div className="topic-drawer-section-title">NOTES</div>
                   <textarea className="topic-drawer-notes" value={topic.notes || ""} onChange={(event) => updateTopic(topic.id, { notes: event.target.value })} placeholder="Add production notes…" rows={4}/>
