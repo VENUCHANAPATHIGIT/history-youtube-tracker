@@ -218,6 +218,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
   const [filterUploaded, setFilterUploaded] = useState("all");
   const [bulkTopicText, setBulkTopicText] = useState("");
   const [bulkTopicMessage, setBulkTopicMessage] = useState("");
+  const [phaseValidationMessage, setPhaseValidationMessage] = useState("");
   const [accountDropdownOpen, setAccountDropdownOpen] = useState({});
   const [phasesSidebarOpen, setPhasesSidebarOpen] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(true);
@@ -292,23 +293,25 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
 
   const togglePhase = (topic, n) => {
     const cur = topic.phases[n] || "pending";
+    const isTurningOff = cur === "done";
+
+    // Enforce the workflow order: a phase can only be started/completed after
+    // every earlier phase is resolved. This applies to both tracker variants.
+    if (!isTurningOff) {
+      const blocker = PHASES.find((p) => p.n < n && !["done", "skipped"].includes(topic.phases?.[p.n] || "pending"));
+      if (blocker) {
+        setPhaseValidationMessage(`Complete ${blocker.n}. ${blocker.label} first. The next phase will then become available automatically.`);
+        return;
+      }
+    }
+
+    setPhaseValidationMessage("");
     if (yesNo) {
-      // Animation steps are plain Yes / No questions — each one stands on its own.
       updateTopic(topic.id, { phases: { ...topic.phases, [n]: cur === "done" ? "pending" : "done" } });
       return;
     }
     const next = cyclePhase(cur);
     const nextPhases = { ...topic.phases, [n]: next };
-    // Marking a phase done implies every earlier phase is also done —
-    // cascade forward-completed phases backward, leaving skipped ones as skipped.
-    if (next === "done") {
-      PHASES.forEach((p) => {
-        if (p.n < n) {
-          const earlier = nextPhases[p.n] || "pending";
-          if (earlier !== "skipped" && earlier !== "done") nextPhases[p.n] = "done";
-        }
-      });
-    }
     updateTopic(topic.id, isAnimation && n === 7 ? { phases: nextPhases, uploaded: next === "done" } : { phases: nextPhases });
   };
 
@@ -679,6 +682,14 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
             </div>
           </div>
 
+          <div style={{ gridColumn: "1 / -1", marginTop: 10, padding: "9px 11px", background: "#14212B", border: "1px solid #2C4053", borderRadius: 7, fontSize: 11, color: "#8FA5B3" }}>
+            <span style={{ color: "#C9A54B", fontWeight: 600 }}>SMART WORKFLOW:</span> Topics are automatically grouped under their first unfinished phase. Finish the current phase to unlock the next one.
+          </div>
+          {phaseValidationMessage && (
+            <div role="status" style={{ gridColumn: "1 / -1", marginTop: 8, padding: "9px 11px", background: "rgba(201,165,75,0.10)", border: "1px solid rgba(201,165,75,0.45)", borderRadius: 7, fontSize: 11, color: "#E9C46A" }}>
+              {phaseValidationMessage}
+            </div>
+          )}
           {trackerDetail && (
             <div style={{ gridColumn: "1 / -1", borderTop: "1px solid #2C4053", paddingTop: 14 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, gap: 10 }}>
@@ -898,6 +909,9 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                 })}
               </div>
               )}
+              <div style={{ fontSize: 10, color: "#6B7D8C", marginTop: -5, marginBottom: 10 }}>
+                Next available: {currentPhaseOf(t) ? `${currentPhaseOf(t).n}. ${currentPhaseOf(t).label}` : "All phases resolved"}
+              </div>
 
               <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
                 <div style={{ fontSize: 10, color: "#6B7D8C" }} title="Yes makes this topic selectable in the Upload Schedule page's add-topic picker">TOPIC COMPLETED</div>

@@ -7,6 +7,8 @@ const DAY_LABELS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 // Indexed by Date.getDay() (0=Sun..6=Sat): "both" = Long-form + Short, "short" = Short only.
 const WEEKLY_RHYTHM = ["both", "both", "short", "both", "short", "both", "short"];
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const HISTORY_PHASES = ["Topic Generator", "Script generation", "Environment Prompts", "Scene Image Prompts", "Image-to-Video Prompts", "Video Editing", "Metadata", "Thumbnail"];
+const ANIMATION_PHASES = ["Script created", "Speech generated", "Animation generated", "Video edit", "SEO created for Instagram", "SEO created for YouTube", "Uploaded"];
 
 function pad(n) {
   return String(n).padStart(2, "0");
@@ -154,6 +156,23 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
   }
 
   const entries = buildEntries(topics, customEntries);
+  const workflowPhases = variant === "animation" ? ANIMATION_PHASES : HISTORY_PHASES;
+  const getCurrentPhase = (topic) => {
+    for (let i = 0; i < workflowPhases.length; i += 1) {
+      const status = topic.phases?.[i + 1] || "pending";
+      if (status !== "done" && status !== "skipped") return { number: i + 1, label: workflowPhases[i] };
+    }
+    return null;
+  };
+  const openWorkTopics = (topics || [])
+    .filter((topic) => !topic.completed)
+    .map((topic) => ({ topic, phase: getCurrentPhase(topic) }))
+    .filter((item) => item.phase)
+    .sort((a, b) => (b.topic.updated || 0) - (a.topic.updated || 0));
+  const workCounts = workflowPhases.map((label, index) => ({
+    label,
+    count: openWorkTopics.filter((item) => item.phase.number === index + 1).length,
+  }));
   const entriesByDate = {};
   entries.forEach((e) => {
     (entriesByDate[e.date] = entriesByDate[e.date] || []).push(e);
@@ -186,9 +205,13 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
       return;
     }
     if (entry.status === "planned") {
-      patchTopic(entry.topicId, { uploaded: true, uploadedDate: entry.date });
+      patchTopic(entry.topicId, variant === "animation"
+        ? { uploaded: true, uploadedDate: entry.date, phases: { ...(topics.find((t) => t.id === entry.topicId)?.phases || {}), 7: "done" } }
+        : { uploaded: true, uploadedDate: entry.date });
     } else {
-      patchTopic(entry.topicId, { uploaded: false, completionDate: entry.date });
+      patchTopic(entry.topicId, variant === "animation"
+        ? { uploaded: false, completionDate: entry.date, phases: { ...(topics.find((t) => t.id === entry.topicId)?.phases || {}), 7: "pending" } }
+        : { uploaded: false, completionDate: entry.date });
     }
   };
 
@@ -199,7 +222,9 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
       removeCustomEntry(entry.id);
       return;
     }
-    patchTopic(entry.topicId, { completionDate: "", uploaded: false, uploadedDate: "" });
+    patchTopic(entry.topicId, variant === "animation"
+      ? { completionDate: "", uploaded: false, uploadedDate: "", phases: { ...(topics.find((t) => t.id === entry.topicId)?.phases || {}), 7: "pending" } }
+      : { completionDate: "", uploaded: false, uploadedDate: "" });
   };
 
   // Only topics you've marked "Topic Completed: Yes" on the Ledger (and not
@@ -245,6 +270,32 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
           <span style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 10, height: 10, borderRadius: "50%", background: "#4C9A5B", display: "inline-block" }} /> posted</span>
           <span style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 10, height: 10, borderRadius: "50%", background: "#D9A73B", display: "inline-block" }} /> planned to upload</span>
           <span style={{ color: "#5A6E7C" }}>— click a topic name to open it on the Ledger, click the dot to flip its status, × to remove, + to add one</span>
+        </div>
+
+        {/* Smart work queue: mirrors the tracker current-phase rules. */}
+        <div style={{ background: "#1D2E3B", border: "1px solid #2C4053", borderRadius: 10, padding: 14, marginBottom: 22 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
+            <div style={{ fontSize: 10, color: "#C9A54B", letterSpacing: 1 }}>SMART WORK QUEUE</div>
+            <div style={{ fontSize: 10, color: "#8FA5B3" }}>{openWorkTopics.length} open topics · next phase calculated automatically</div>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+            {workCounts.filter((item) => item.count > 0).map((item) => (
+              <span key={item.label} style={{ fontSize: 10, color: "#B9C3CB", background: "#14212B", border: "1px solid #33475A", borderRadius: 999, padding: "4px 8px" }}>
+                {item.label}: <strong style={{ color: "#D9A73B" }}>{item.count}</strong>
+              </span>
+            ))}
+            {openWorkTopics.length === 0 && <span style={{ fontSize: 11, color: "#6B7D8C" }}>No pending production work. All open topics have every phase resolved.</span>}
+          </div>
+          {openWorkTopics.slice(0, 5).map(({ topic, phase }) => (
+            <div key={topic.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "7px 0", borderTop: "1px solid #2C4053" }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 12, color: "#E9E1CC", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{topic.name}</div>
+                <div style={{ fontSize: 10, color: "#8FA5B3", marginTop: 2 }}>Next: {phase.number}. {phase.label}</div>
+              </div>
+              <button onClick={() => openTopic(topic.id)} style={{ flexShrink: 0, background: "transparent", border: "1px solid #3D5468", color: "#C9A54B", borderRadius: 4, padding: "5px 8px", fontSize: 10 }}>Open topic →</button>
+            </div>
+          ))}
+          {openWorkTopics.length > 5 && <div style={{ fontSize: 10, color: "#6B7D8C", marginTop: 7 }}>Showing 5 of {openWorkTopics.length} topics. Open the Content page for the full phase breakdown.</div>}
         </div>
 
         {/* Weekly rhythm reference */}
