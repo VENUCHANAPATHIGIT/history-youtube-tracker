@@ -1231,8 +1231,90 @@ function CountdownTimer() {
   );
 }
 
+function AnimationCommandCenter({ user, onOpenTopic, onNavigate }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const ref = doc(db, "users", user.uid, "animationTracker", "main");
+    const unsubscribe = onSnapshot(ref, (snap) => {
+      if (snap.exists()) {
+        const saved = snap.data();
+        setData({ ...saved, topics: migrateTopics(saved.topics, true, true) });
+      } else {
+        setData({ accounts: [], topics: [] });
+      }
+      setLoading(false);
+      setError("");
+    }, () => {
+      setError("Could not load animation workspace. Check your connection and permissions.");
+      setLoading(false);
+    });
+    return unsubscribe;
+  }, [user.uid]);
+
+  const topics = data?.topics || [];
+  const today = new Date();
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
+  const weekAgo = new Date(today); weekAgo.setDate(weekAgo.getDate() - 6);
+  const weekKey = `${weekAgo.getFullYear()}-${String(weekAgo.getMonth()+1).padStart(2,"0")}-${String(weekAgo.getDate()).padStart(2,"0")}`;
+  const phaseFor = (topic) => ANIMATION_PHASES.find((phase) => (topic.phases?.[phase.n] || "pending") !== "done") || ANIMATION_PHASES[6];
+  const isUploaded = (topic) => !!topic.uploaded || topic.phases?.[7] === "done";
+  const active = topics.filter((topic) => !isUploaded(topic));
+  const uploaded = topics.filter(isUploaded);
+  const ready = topics.filter((topic) => !isUploaded(topic) && ANIMATION_PHASES.slice(0, 6).every((phase) => topic.phases?.[phase.n] === "done"));
+  const overdue = topics.filter((topic) => !isUploaded(topic) && topic.completionDate && topic.completionDate < todayKey);
+  const dueToday = topics.filter((topic) => !isUploaded(topic) && topic.completionDate === todayKey);
+  const publishedThisWeek = uploaded.filter((topic) => {
+    const date = topic.uploadedDate || topic.uploadDetails?.publishDate || "";
+    return date >= weekKey && date <= todayKey;
+  });
+  const phaseCounts = ANIMATION_PHASES.map((phase) => ({ ...phase, count: active.filter((topic) => phaseFor(topic).n === phase.n).length }));
+  const attentionTopics = [...overdue, ...dueToday.filter((topic) => !overdue.some((item) => item.id === topic.id)), ...ready.filter((topic) => !overdue.some((item) => item.id === topic.id) && !dueToday.some((item) => item.id === topic.id))].slice(0, 6);
+  const open = (topic) => onOpenTopic(topic.id);
+
+  if (loading) return <div className="animation-command"><div className="command-loading">Loading animation workspace…</div></div>;
+
+  return (
+    <div className="animation-command">
+      <div className="command-heading-row">
+        <div><div className="command-eyebrow">VIGNANIKAHUB / ANIMATION WORKSPACE</div><h1>Animation Command Center</h1><p>One view of production progress, publishing readiness, and what needs attention.</p></div>
+        <div className="command-actions"><button className="command-secondary" onClick={() => onNavigate("animation")}>Open production board ↗</button><button className="command-primary" onClick={() => onNavigate("animationSchedule")}>View upload schedule ↗</button></div>
+      </div>
+      {error && <div className="command-error">{error}</div>}
+      <div className="command-metrics">
+        <div className="command-metric"><span className="command-metric-label">TOTAL TOPICS</span><strong>{topics.length}</strong><small>Across animation accounts</small></div>
+        <div className="command-metric"><span className="command-metric-label">IN PRODUCTION</span><strong>{active.length}</strong><small>Not marked as uploaded</small></div>
+        <div className="command-metric"><span className="command-metric-label">READY TO PUBLISH</span><strong>{ready.length}</strong><small>All production and SEO steps done</small></div>
+        <div className="command-metric"><span className="command-metric-label">PUBLISHED · 7 DAYS</span><strong>{publishedThisWeek.length}</strong><small>Based on saved upload dates</small></div>
+      </div>
+      <div className="command-main-grid">
+        <section className="command-panel command-priority-panel">
+          <div className="command-panel-heading"><div><h2>Priority queue</h2><p>Topics that need the next action</p></div><span className="command-count">{attentionTopics.length}</span></div>
+          {attentionTopics.length ? <div className="command-topic-list">{attentionTopics.map((topic) => {
+            const late = !!topic.completionDate && topic.completionDate < todayKey && !isUploaded(topic);
+            const due = topic.completionDate === todayKey && !isUploaded(topic);
+            const status = late ? "Overdue" : due ? "Due today" : "Ready to publish";
+            return <button className="command-topic-row" key={topic.id} onClick={() => open(topic)}><span className="command-topic-copy"><strong>{topic.name || "Untitled topic"}</strong><small>{phaseFor(topic).label}{topic.completionDate ? ` · Target ${topic.completionDate}` : " · No target date"}</small></span><span className={`command-status ${late ? "is-danger" : due ? "is-warning" : "is-ready"}`}>{status}</span><span className="command-row-arrow">›</span></button>;
+          })}</div> : <div className="command-empty"><strong>Nothing urgent right now</strong><span>Topics will appear here when they are due or ready to publish.</span></div>}
+        </section>
+        <section className="command-panel">
+          <div className="command-panel-heading"><div><h2>Pipeline health</h2><p>Active topics by their next incomplete phase</p></div><span className="command-count">{active.length}</span></div>
+          <div className="command-phase-list">{phaseCounts.map((phase) => <button className="command-phase-row" key={phase.n} onClick={() => onNavigate("animation")}><span className="command-phase-number">{String(phase.n).padStart(2,"0")}</span><span className="command-phase-name">{phase.label}</span><span className="command-phase-track"><i style={{ width: `${active.length ? phase.count / active.length * 100 : 0}%` }} /></span><b>{phase.count}</b></button>)}</div>
+        </section>
+      </div>
+      <div className="command-bottom-grid">
+        <section className="command-panel"><div className="command-panel-heading"><div><h2>Publishing snapshot</h2><p>Current output status</p></div></div><div className="command-publish-stats"><div><strong>{dueToday.length}</strong><span>Due today</span></div><div><strong>{overdue.length}</strong><span>Overdue</span></div><div><strong>{uploaded.length}</strong><span>Total uploaded</span></div></div><button className="command-inline-link" onClick={() => onNavigate("animationSchedule")}>Open 2D Animation Upload Schedule <span>→</span></button></section>
+        <section className="command-panel"><div className="command-panel-heading"><div><h2>Recently updated</h2><p>Latest topic activity from the ledger</p></div></div>{topics.length ? <div className="command-recent-list">{[...topics].sort((a,b)=>(b.updated||0)-(a.updated||0)).slice(0,4).map((topic) => <button key={topic.id} onClick={() => open(topic)}><span><strong>{topic.name || "Untitled topic"}</strong><small>{phaseFor(topic).label}</small></span><small>{topic.updated ? new Date(topic.updated).toLocaleDateString() : "—"}</small></button>)}</div> : <div className="command-empty"><strong>No topics yet</strong><span>Create your first animation topic in the production board.</span></div>}</section>
+      </div>
+    </div>
+  );
+}
+
 function AppIcon({ name }) {
   const paths = {
+    animationCommand: (<><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>),
     ledger: (<><path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2V5z" /><path d="M8 7h6M8 11h6" /></>),
     animation: (<><circle cx="12" cy="12" r="9" /><path d="M10 8.5l6 3.5-6 3.5z" /></>),
     flow: (<><ellipse cx="12" cy="6" rx="8" ry="3" /><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6" /><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" /></>),
@@ -1250,6 +1332,7 @@ function AppIcon({ name }) {
 }
 
 const HOME_APPS = [
+  { id: "animationCommand", tag: "OVERVIEW", title: "Animation Command Center", desc: "See production priorities, pipeline health, and publishing progress in one place." },
   { id: "ledger", tag: "TRACK", title: "Production Ledger", desc: "Track topics, accounts, and pipeline phases end to end." },
   { id: "animation", tag: "TRACK", title: "Animation Channel Content", desc: "A clone of the Production Ledger for the animation channel, with its own separate topics and accounts." },
   { id: "flow", tag: "PLAN", title: "Flow Credits Planner", desc: "Split a script's scenes across your Google Flow accounts and track credits." },
@@ -1291,6 +1374,7 @@ function NavShell({ page, onNavigate, theme, onToggleTheme }) {
   const groups = [
     { label: "WORKSPACE", items: [
       { id: "home", label: "Overview", glyph: "⌂" },
+      { id: "animationCommand", label: "Animation Command Center", glyph: "▦" },
       { id: "ledger", label: "Production Ledger", glyph: "▤" },
       { id: "animation", label: "Animation Content", glyph: "▶" },
     ]},
@@ -1365,6 +1449,11 @@ export default function App() {
     setPage("ledger");
   };
 
+  const openAnimationTopic = (topicId) => {
+    setFocusTopicId(topicId);
+    setPage("animation");
+  };
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => setUser(u));
     return unsub;
@@ -1387,8 +1476,9 @@ export default function App() {
       <main className="studio-main">
         <div key={page} className="page-transition studio-page-content">
           {page === "home" && <HomePage onNavigate={setPage} />}
+          {page === "animationCommand" && <AnimationCommandCenter user={user} onNavigate={setPage} onOpenTopic={openAnimationTopic} />}
           {page === "ledger" && <Tracker user={user} focusTopicId={focusTopicId} onFocusConsumed={() => setFocusTopicId(null)} />}
-          {page === "animation" && <Tracker user={user} variant="animation" />}
+          {page === "animation" && <Tracker user={user} variant="animation" focusTopicId={focusTopicId} onFocusConsumed={() => setFocusTopicId(null)} />}
           {page === "flow" && <FlowPlanner user={user} />}
           {page === "schedule" && <SchedulePage user={user} onOpenTopic={openTopicInLedger} />}
           {page === "animationSchedule" && <SchedulePage user={user} variant="animation" onOpenTopic={(topicId) => { setFocusTopicId(topicId); setPage("animation"); }} />}
