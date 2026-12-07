@@ -25,6 +25,14 @@ const emptyPhases = () => ({ 1: "pending", 2: "pending", 3: "pending", 4: "pendi
 // DiceBear Notionists provides stable, illustrated profile avatars without storing image files.
 const accountAvatar = (account) => account.avatarUrl?.trim() || `https://api.dicebear.com/11.x/notionists/svg?seed=${encodeURIComponent(account.id || account.name || "channel")}&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf`;
 
+const collectSearchableText = (value) => {
+  if (value == null) return "";
+  if (["string", "number", "boolean"].includes(typeof value)) return String(value);
+  if (Array.isArray(value)) return value.map(collectSearchableText).join(" ");
+  if (typeof value === "object") return Object.values(value).map(collectSearchableText).join(" ");
+  return "";
+};
+
 // Animation Channel Content has its own six-step production workflow and separate data.
 const ANIMATION_PHASES = [
   { n: 1, label: "Script created" },
@@ -237,6 +245,11 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
   const [boardView, setBoardView] = useState("board");
   const [boardSearch, setBoardSearch] = useState("");
   const [boardPriority, setBoardPriority] = useState("all");
+  const [topicStatusFilter, setTopicStatusFilter] = useState("all");
+  const [filterPhase, setFilterPhase] = useState("all");
+  const [topicSort, setTopicSort] = useState("recent");
+  const [savedTopicViews, setSavedTopicViews] = useState(() => { try { return JSON.parse(localStorage.getItem(`vh-topic-views:${user.uid}:${variant}`) || "[]"); } catch { return []; } });
+  const [selectedSavedView, setSelectedSavedView] = useState("");
   const [draggedTopicId, setDraggedTopicId] = useState(null);
   const [dragOverColumn, setDragOverColumn] = useState(null);
 
@@ -288,6 +301,10 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
     return () => unsub && unsub();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    try { localStorage.setItem(`vh-topic-views:${user.uid}:${variant}`, JSON.stringify(savedTopicViews)); } catch { /* optional local preference */ }
+  }, [savedTopicViews, user.uid, variant]);
 
   useEffect(() => {
     if (!loaded || !state) return;
@@ -554,51 +571,77 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
     );
   }
 
-  // Options for the topic-name dropdown reflect every OTHER active filter (account,
-  // completed, uploaded) so picking "Topic Completed: No" narrows this list too,
-  // instead of always showing every topic regardless of what's filtered.
-  const topicDropdownOptions = state.topics.filter(
-    (t) =>
-      (filterAccount === "all" || (t.accounts || []).includes(filterAccount)) &&
-      (filterCompleted === "all" || (filterCompleted === "notCompleted" ? !t.completed : t.completed)) &&
-      (filterUploaded === "all" || (filterUploaded === "notUploaded" ? !t.uploaded : t.uploaded))
-  );
-  // If a specific topic was selected but it no longer matches the other filters
-  // (e.g. it was completed and the Completed filter just switched to "No"),
-  // treat the selection as cleared rather than showing a stale, empty result.
-  const effectiveFilterTopic = topicDropdownOptions.some((t) => t.id === filterTopic) ? filterTopic : "all";
-
-  const visibleTopics = state.topics.filter(
-    (t) => {
-      const matchesBase = (filterAccount === "all" || (t.accounts || []).includes(filterAccount)) &&
-        (effectiveFilterTopic === "all" || t.id === effectiveFilterTopic) &&
-        (filterCompleted === "all" || (filterCompleted === "notCompleted" ? !t.completed : t.completed)) &&
-        (filterUploaded === "all" || (filterUploaded === "notUploaded" ? !t.uploaded : t.uploaded));
-      const matchesSearch = !boardSearch.trim() || (t.name || "").toLowerCase().includes(boardSearch.trim().toLowerCase());
-      const today = new Date(); const todayKey = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
-      const uploadedNow = !!t.uploaded || (isAnimation && t.phases?.[7] === "done");
-      const readyNow = isAnimation && !uploadedNow && ANIMATION_PHASES.slice(0,6).every((phase) => t.phases?.[phase.n] === "done");
-      const overdueNow = !!t.completionDate && t.completionDate < todayKey && !uploadedNow;
-      const priority = overdueNow ? "high" : readyNow || t.completionDate === todayKey ? "medium" : "normal";
-      return matchesBase && matchesSearch && (boardPriority === "all" || priority === boardPriority);
+  const currentPhaseOf = (topic) => {
+    for (const p of PHASES) {
+      const status = topic.phases?.[p.n] || "pending";
+      if (status !== "done" && status !== "skipped") return p;
     }
+    return null;
+  };
+  const topicDropdownOptions = state.topics.filter((t) =>
+    (filterAccount === "all" || (t.accounts || []).includes(filterAccount)) &&
+    (filterCompleted === "all" || (filterCompleted === "notCompleted" ? !t.completed : t.completed)) &&
+    (filterUploaded === "all" || (filterUploaded === "notUploaded" ? !t.uploaded : t.uploaded))
   );
+  const effectiveFilterTopic = topicDropdownOptions.some((t) => t.id === filterTopic) ? filterTopic : "all";
+  const filteredTopics = state.topics.filter((t) => {
+    const matchesBase = (filterAccount === "all" || (t.accounts || []).includes(filterAccount)) &&
+      (effectiveFilterTopic === "all" || t.id === effectiveFilterTopic) &&
+      (filterCompleted === "all" || (filterCompleted === "notCompleted" ? !t.completed : t.completed)) &&
+      (filterUploaded === "all" || (filterUploaded === "notUploaded" ? !t.uploaded : t.uploaded));
+    const accountSearch = (t.accounts || []).map((id) => state.accounts.find((a) => a.id === id)?.name || "").join(" ");
+    const searchable = `${collectSearchableText(t)} ${accountSearch}`.toLocaleLowerCase();
+    const query = boardSearch.trim().toLocaleLowerCase();
+    const matchesSearch = !query || searchable.includes(query);
+    const today = new Date(); const todayKey = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
+    const uploadedNow = !!t.uploaded || (isAnimation && t.phases?.[7] === "done");
+    const readyNow = isAnimation && !uploadedNow && ANIMATION_PHASES.slice(0,6).every((phase) => t.phases?.[phase.n] === "done");
+    const overdueNow = !!t.completionDate && t.completionDate < todayKey && !uploadedNow;
+    const priority = overdueNow ? "high" : readyNow || t.completionDate === todayKey ? "medium" : "normal";
+    const current = currentPhaseOf(t);
+    const phaseMatches = filterPhase === "all" || (filterPhase === "done" ? current === null : current?.n === Number(filterPhase));
+    const started = PHASES.some((phase) => ["done", "skipped"].includes(t.phases?.[phase.n] || "pending"));
+    const statusMatches = topicStatusFilter === "all" ||
+      (topicStatusFilter === "uploaded" && uploadedNow) ||
+      (topicStatusFilter === "ready" && readyNow) ||
+      (topicStatusFilter === "notStarted" && !started && !uploadedNow) ||
+      (topicStatusFilter === "inProgress" && started && !uploadedNow && !readyNow && current !== null);
+    return matchesBase && matchesSearch && phaseMatches && statusMatches && (boardPriority === "all" || priority === boardPriority);
+  });
+  const visibleTopics = [...filteredTopics].sort((a, b) => {
+    if (topicSort === "alphabetical") return (a.name || "").localeCompare(b.name || "");
+    if (topicSort === "oldest") return (a.updated || 0) - (b.updated || 0);
+    if (topicSort === "dueDate") return (a.completionDate || "9999-99-99").localeCompare(b.completionDate || "9999-99-99");
+    if (topicSort === "phase") return (currentPhaseOf(a)?.n ?? 99) - (currentPhaseOf(b)?.n ?? 99);
+    return (b.updated || 0) - (a.updated || 0);
+  });
+  const currentViewConfig = () => ({ boardSearch, boardPriority, topicStatusFilter, filterPhase, topicSort, filterAccount, filterCompleted, filterUploaded, filterTopic: effectiveFilterTopic });
+  const saveCurrentTopicView = () => {
+    const name = window.prompt("Name this saved view (e.g. Pending Animation):");
+    if (!name?.trim()) return;
+    const view = { id: `view_${Date.now()}`, name: name.trim(), config: currentViewConfig() };
+    setSavedTopicViews((views) => [...views.filter((item) => item.name.toLowerCase() !== view.name.toLowerCase()), view]);
+    setSelectedSavedView(view.id);
+  };
+  const applySavedTopicView = (id) => {
+    setSelectedSavedView(id);
+    const c = savedTopicViews.find((item) => item.id === id)?.config;
+    if (!c) return;
+    setBoardSearch(c.boardSearch || ""); setBoardPriority(c.boardPriority || "all");
+    setTopicStatusFilter(c.topicStatusFilter || "all"); setFilterPhase(c.filterPhase || "all");
+    setTopicSort(c.topicSort || "recent"); setFilterAccount(c.filterAccount || "all");
+    setFilterCompleted(c.filterCompleted || "all"); setFilterUploaded(c.filterUploaded || "all"); setFilterTopic(c.filterTopic || "all");
+  };
+  const clearTopicFilters = () => {
+    setBoardSearch(""); setBoardPriority("all"); setTopicStatusFilter("all"); setFilterPhase("all");
+    setTopicSort("recent"); setFilterAccount("all"); setFilterCompleted("all"); setFilterUploaded("all"); setFilterTopic("all"); setSelectedSavedView("");
+  };
   const accountCounts = state.accounts.reduce((acc, a) => {
     acc[a.id] = state.topics.filter((t) => (t.accounts || []).includes(a.id)).length;
     return acc;
   }, {});
 
   // ---- Summary stats ----
-  const currentPhaseOf = (topic) => {
-    // A topic belongs to the first phase that is not resolved. Treat any
-    // status other than done/skipped as still open, so dashboard counts and
-    // the phase click-through always use exactly the same rule.
-    for (const p of PHASES) {
-      const status = topic.phases?.[p.n] || "pending";
-      if (status !== "done" && status !== "skipped") return p;
-    }
-    return null; // all phases done/skipped = fully complete
-  };
   // The tracker only covers topics that are NOT marked "Topic Completed".
   const openTopics = state.topics.filter((t) => !t.completed);
   const phaseCounts = {};
@@ -867,43 +910,34 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
           )}
         </div>
 
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, gap: 8, flexWrap: "wrap" }}>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <input className="board-search-input" value={boardSearch} onChange={(e) => setBoardSearch(e.target.value)} placeholder="Search topics…" aria-label="Search topics" />
-            {isAnimation && <select value={boardPriority} onChange={(e) => setBoardPriority(e.target.value)} aria-label="Filter by priority"><option value="all">All priorities</option><option value="high">High · overdue</option><option value="medium">Medium · due / ready</option><option value="normal">Normal</option></select>}
-            <select value={filterAccount} onChange={(e) => setFilterAccount(e.target.value)}>
-              <option value="all">All accounts</option>
-              {state.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </select>
-            <select
-              value={effectiveFilterTopic}
-              onChange={(e) => setFilterTopic(e.target.value)}
-            >
-              <option value="all">All topics</option>
-              {topicDropdownOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-            <select value={filterCompleted} onChange={(e) => setFilterCompleted(e.target.value)}>
-              <option value="all">Topic Completed: All</option>
-              <option value="notCompleted">Topic Completed: No</option>
-              <option value="completed">Topic Completed: Yes</option>
-            </select>
-            <select value={filterUploaded} onChange={(e) => setFilterUploaded(e.target.value)}>
-              <option value="all">YouTube Status: All</option>
-              <option value="notUploaded">YouTube Status: Not Uploaded</option>
-              <option value="uploaded">YouTube Status: Uploaded</option>
-            </select>
+        <section className="topic-discovery-panel" aria-label="Topic discovery and filters">
+          <div className="topic-discovery-search-row">
+            <div className="topic-discovery-search-wrap"><span aria-hidden="true">⌕</span><input className="board-search-input topic-discovery-search" value={boardSearch} onChange={(e) => setBoardSearch(e.target.value)} placeholder="Search topic name, notes, SEO, source, channel…" aria-label="Search all topic details" />{boardSearch && <button type="button" className="topic-clear-search" onClick={() => setBoardSearch("")} aria-label="Clear search">×</button>}</div>
+            <button type="button" className="topic-discovery-primary" onClick={addTopic}>＋ New Topic</button>
           </div>
-          <button onClick={addTopic} style={{ background: "#C9A54B", color: "#FFFFFF", border: "none", borderRadius: 4, padding: "8px 14px", fontWeight: 600, fontSize: 13 }}>+ New Topic</button>
-        </div>
+          <div className="topic-quick-filters" role="group" aria-label="Quick topic status filters">
+            {[{id:"all",label:"All topics"},{id:"notStarted",label:"Not started"},{id:"inProgress",label:"In progress"},{id:"ready",label:"Ready to publish"},{id:"uploaded",label:"Uploaded"}].map((item) => <button type="button" key={item.id} className={topicStatusFilter === item.id ? "active" : ""} onClick={() => setTopicStatusFilter(item.id)}>{item.label}<span>{item.id === "all" ? state.topics.length : item.id === "uploaded" ? state.topics.filter((t) => t.uploaded || (isAnimation && t.phases?.[7] === "done")).length : item.id === "ready" ? state.topics.filter((t) => isAnimation && !t.uploaded && ANIMATION_PHASES.slice(0,6).every((phase) => t.phases?.[phase.n] === "done")).length : item.id === "notStarted" ? state.topics.filter((t) => PHASES.every((phase) => !["done","skipped"].includes(t.phases?.[phase.n] || "pending"))).length : state.topics.filter((t) => PHASES.some((phase) => ["done","skipped"].includes(t.phases?.[phase.n] || "pending")) && !(isAnimation && ANIMATION_PHASES.slice(0,6).every((phase) => t.phases?.[phase.n] === "done") && !t.uploaded) && !t.uploaded).length}</span></button>)}
+          </div>
+          <div className="topic-filter-grid">
+            <label><span>Channel account</span><select value={filterAccount} onChange={(e) => setFilterAccount(e.target.value)}><option value="all">All accounts</option>{state.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+            <label><span>Workflow phase</span><select value={filterPhase} onChange={(e) => setFilterPhase(e.target.value)}><option value="all">All phases</option>{PHASES.map((phase) => <option key={phase.n} value={String(phase.n)}>{phase.n}. {phase.label}</option>)}<option value="done">All phases done</option></select></label>
+            {isAnimation && <label><span>Priority</span><select value={boardPriority} onChange={(e) => setBoardPriority(e.target.value)}><option value="all">All priorities</option><option value="high">High · overdue</option><option value="medium">Medium · due / ready</option><option value="normal">Normal</option></select></label>}
+            <label><span>Topic completion</span><select value={filterCompleted} onChange={(e) => setFilterCompleted(e.target.value)}><option value="all">All</option><option value="notCompleted">Not completed</option><option value="completed">Completed</option></select></label>
+            <label><span>YouTube status</span><select value={filterUploaded} onChange={(e) => setFilterUploaded(e.target.value)}><option value="all">All</option><option value="notUploaded">Not uploaded</option><option value="uploaded">Uploaded</option></select></label>
+            <label><span>Sort by</span><select value={topicSort} onChange={(e) => setTopicSort(e.target.value)}><option value="recent">Recently updated</option><option value="oldest">Oldest updated</option><option value="alphabetical">A–Z topic name</option><option value="dueDate">Target date</option><option value="phase">Workflow phase</option></select></label>
+            <label><span>Exact topic</span><select value={effectiveFilterTopic} onChange={(e) => setFilterTopic(e.target.value)}><option value="all">All topics</option>{topicDropdownOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+          </div>
+          <div className="topic-discovery-footer"><div className="topic-result-count"><strong>{visibleTopics.length}</strong> of {state.topics.length} topics shown{boardSearch ? <> · matching “{boardSearch}”</> : null}</div><div className="topic-discovery-actions"><select aria-label="Saved topic views" value={selectedSavedView} onChange={(e) => applySavedTopicView(e.target.value)}><option value="">Saved views…</option>{savedTopicViews.map((view) => <option key={view.id} value={view.id}>{view.name}</option>)}</select><button type="button" onClick={saveCurrentTopicView}>☆ Save view</button>{selectedSavedView && <button type="button" onClick={() => { setSavedTopicViews((views) => views.filter((view) => view.id !== selectedSavedView)); setSelectedSavedView(""); }}>Delete view</button>}<button type="button" onClick={clearTopicFilters}>↺ Clear filters</button></div></div>
+        </section>
 
         <div className="tracker-view-toolbar">
           <div>
             <div className="tracker-view-title">WORK BOARD</div>
-            <div className="tracker-view-subtitle">Drag a topic card between columns to update its workflow phase.</div>
+            <div className="tracker-view-subtitle">{visibleTopics.length} matching topics · switch views to scan, compare or move topics.</div>
           </div>
           <div className="tracker-view-switch" role="group" aria-label="Tracker view">
             <button type="button" className={boardView === "board" ? "active" : ""} onClick={() => setBoardView("board")}>▦ Board</button>
-            <button type="button" className={boardView === "list" ? "active" : ""} onClick={() => setBoardView("list")}>☷ List</button>
+            <button type="button" className={boardView === "list" ? "active" : ""} onClick={() => setBoardView("list")}>▤ Cards</button><button type="button" className={boardView === "table" ? "active" : ""} onClick={() => setBoardView("table")}>☷ Table</button>
           </div>
         </div>
 
@@ -1052,6 +1086,11 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
             })}
             {visibleTopics.length === 0 && <div className="jira-board-empty">No topics match the selected filters. Clear a filter or add a new topic.</div>}
           </div>
+        ) : boardView === "table" ? (
+          <div className="topic-results-table-wrap"><table className="topic-results-table"><thead><tr><th>TOPIC</th><th>CHANNEL</th><th>CURRENT PHASE</th><th>PROGRESS</th><th>TARGET DATE</th><th>STATUS</th><th></th></tr></thead><tbody>
+            {visibleTopics.map((topic) => { const current = currentPhaseOf(topic); const doneSteps = PHASES.filter((phase) => ["done","skipped"].includes(topic.phases?.[phase.n] || "pending")).length; const uploaded = !!topic.uploaded || (isAnimation && topic.phases?.[7] === "done"); const ready = isAnimation && !uploaded && ANIMATION_PHASES.slice(0,6).every((phase) => topic.phases?.[phase.n] === "done"); return <tr key={topic.id}><td><div className="topic-table-name">{topic.name || "Untitled topic"}</div><small>{topic.id}</small></td><td>{(topic.accounts || []).length ? (topic.accounts || []).map(accountName).join(", ") : "Unassigned"}</td><td>{current ? `${current.n}. ${current.label}` : "All phases done"}</td><td><div className="topic-table-progress"><span>{doneSteps}/{PHASES.length}</span><i><b style={{width:`${doneSteps / PHASES.length * 100}%`}} /></i></div></td><td>{topic.completionDate || "—"}</td><td><span className={`topic-table-status ${uploaded ? "is-uploaded" : ready ? "is-ready" : current ? "is-active" : "is-done"}`}>{uploaded ? "UPLOADED" : ready ? "READY" : current ? "IN PROGRESS" : "DONE"}</span></td><td><button type="button" className="topic-table-open" onClick={() => openTopicCard(topic.id)}>Open ↗</button></td></tr>; })}
+            {!visibleTopics.length && <tr><td colSpan="7" className="topic-table-empty">No topics match these filters. Try clearing one or more filters.</td></tr>}
+          </tbody></table></div>
         ) : (
         <div id="topics-grid" className="topics-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 14 }}>
           {visibleTopics.length === 0 && <div style={{ gridColumn: "1 / -1", color: "#6B7D8C", fontSize: 13, padding: "20px 0" }}>No topics for this account yet. Add one above.</div>}
