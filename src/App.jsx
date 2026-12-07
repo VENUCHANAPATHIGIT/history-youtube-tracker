@@ -39,9 +39,6 @@ const ANIMATION_PHASES = [
   { n: 2, label: "Speech generated" },
   { n: 3, label: "Animation generated" },
   { n: 4, label: "Video edit" },
-  { n: 5, label: "SEO created for Instagram" },
-  { n: 6, label: "SEO created for YouTube" },
-  { n: 7, label: "Uploaded" },
 ];
 const TRACKER_VARIANTS = {
   history: {
@@ -594,8 +591,8 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
     const query = boardSearch.trim().toLocaleLowerCase();
     const matchesSearch = !query || searchable.includes(query);
     const today = new Date(); const todayKey = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
-    const uploadedNow = !!t.uploaded || (isAnimation && t.phases?.[7] === "done");
-    const readyNow = isAnimation && !uploadedNow && ANIMATION_PHASES.slice(0,6).every((phase) => t.phases?.[phase.n] === "done");
+    const uploadedNow = !!t.uploaded;
+    const readyNow = isAnimation && !uploadedNow && ANIMATION_PHASES.every((phase) => t.phases?.[phase.n] === "done");
     const overdueNow = !!t.completionDate && t.completionDate < todayKey && !uploadedNow;
     const priority = overdueNow ? "high" : readyNow || t.completionDate === todayKey ? "medium" : "normal";
     const current = currentPhaseOf(t);
@@ -723,6 +720,8 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
         </div>
 
         {isAnimation && (
+          <details className="workspace-collapsible">
+            <summary><span>＋</span> Bulk Topic Creator <small>Paste and add multiple topics</small></summary>
           <section className="bulk-topic-creator" aria-label="Bulk Topic Creator">
             <div className="bulk-topic-heading">
               <div>
@@ -749,8 +748,11 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
             </div>
             {bulkTopicMessage && <div className="bulk-topic-message" role="status">{bulkTopicMessage}</div>}
           </section>
+          </details>
         )}
 
+        <details className="workspace-collapsible">
+          <summary><span>◉</span> Production Overview & Phase Summary <small>Progress totals and open topics by phase</small></summary>
         <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: 20, alignItems: "center", background: "#1D2E3B", border: "1px solid #2C4053", borderRadius: 8, padding: 16, marginBottom: 24 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
             <div
@@ -879,6 +881,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
             </div>
           )}
         </div>
+        </details>
 
         <div style={{ marginBottom: 24 }}>
           <button
@@ -910,13 +913,15 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
           )}
         </div>
 
+        <details className="workspace-collapsible">
+          <summary><span>⌕</span> Topic Discovery & Filters <small>Search, filter, sort and saved views</small></summary>
         <section className="topic-discovery-panel" aria-label="Topic discovery and filters">
           <div className="topic-discovery-search-row">
             <div className="topic-discovery-search-wrap"><span aria-hidden="true">⌕</span><input className="board-search-input topic-discovery-search" value={boardSearch} onChange={(e) => setBoardSearch(e.target.value)} placeholder="Search topic name, notes, SEO, source, channel…" aria-label="Search all topic details" />{boardSearch && <button type="button" className="topic-clear-search" onClick={() => setBoardSearch("")} aria-label="Clear search">×</button>}</div>
             <button type="button" className="topic-discovery-primary" onClick={addTopic}>＋ New Topic</button>
           </div>
           <div className="topic-quick-filters" role="group" aria-label="Quick topic status filters">
-            {[{id:"all",label:"All topics"},{id:"notStarted",label:"Not started"},{id:"inProgress",label:"In progress"},{id:"ready",label:"Ready to publish"},{id:"uploaded",label:"Uploaded"}].map((item) => <button type="button" key={item.id} className={topicStatusFilter === item.id ? "active" : ""} onClick={() => setTopicStatusFilter(item.id)}>{item.label}<span>{item.id === "all" ? state.topics.length : item.id === "uploaded" ? state.topics.filter((t) => t.uploaded || (isAnimation && t.phases?.[7] === "done")).length : item.id === "ready" ? state.topics.filter((t) => isAnimation && !t.uploaded && ANIMATION_PHASES.slice(0,6).every((phase) => t.phases?.[phase.n] === "done")).length : item.id === "notStarted" ? state.topics.filter((t) => PHASES.every((phase) => !["done","skipped"].includes(t.phases?.[phase.n] || "pending"))).length : state.topics.filter((t) => PHASES.some((phase) => ["done","skipped"].includes(t.phases?.[phase.n] || "pending")) && !(isAnimation && ANIMATION_PHASES.slice(0,6).every((phase) => t.phases?.[phase.n] === "done") && !t.uploaded) && !t.uploaded).length}</span></button>)}
+            {[{id:"all",label:"All topics"},{id:"notStarted",label:"Not started"},{id:"inProgress",label:"In progress"},{id:"ready",label:"Ready to publish"},{id:"uploaded",label:"Uploaded"}].map((item) => <button type="button" key={item.id} className={topicStatusFilter === item.id ? "active" : ""} onClick={() => setTopicStatusFilter(item.id)}>{item.label}<span>{item.id === "all" ? state.topics.length : item.id === "uploaded" ? state.topics.filter((t) => t.uploaded).length : item.id === "ready" ? state.topics.filter((t) => isAnimation && !t.uploaded && ANIMATION_PHASES.every((phase) => t.phases?.[phase.n] === "done")).length : item.id === "notStarted" ? state.topics.filter((t) => PHASES.every((phase) => !["done","skipped"].includes(t.phases?.[phase.n] || "pending"))).length : state.topics.filter((t) => PHASES.some((phase) => ["done","skipped"].includes(t.phases?.[phase.n] || "pending")) && !(isAnimation && ANIMATION_PHASES.every((phase) => t.phases?.[phase.n] === "done") && !t.uploaded) && !t.uploaded).length}</span></button>)}
           </div>
           <div className="topic-filter-grid">
             <label><span>Channel account</span><select value={filterAccount} onChange={(e) => setFilterAccount(e.target.value)}><option value="all">All accounts</option>{state.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
@@ -929,6 +934,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
           </div>
           <div className="topic-discovery-footer"><div className="topic-result-count"><strong>{visibleTopics.length}</strong> of {state.topics.length} topics shown{boardSearch ? <> · matching “{boardSearch}”</> : null}</div><div className="topic-discovery-actions"><select aria-label="Saved topic views" value={selectedSavedView} onChange={(e) => applySavedTopicView(e.target.value)}><option value="">Saved views…</option>{savedTopicViews.map((view) => <option key={view.id} value={view.id}>{view.name}</option>)}</select><button type="button" onClick={saveCurrentTopicView}>☆ Save view</button>{selectedSavedView && <button type="button" onClick={() => { setSavedTopicViews((views) => views.filter((view) => view.id !== selectedSavedView)); setSelectedSavedView(""); }}>Delete view</button>}<button type="button" onClick={clearTopicFilters}>↺ Clear filters</button></div></div>
         </section>
+        </details>
 
         <div className="tracker-view-toolbar">
           <div>
@@ -942,6 +948,8 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
         </div>
 
         {isAnimation && (
+          <details className="workspace-collapsible">
+            <summary><span>☷</span> Bulk Topic Manager <small>Batch update selected topics</small></summary>
           <section className="bulk-manager-panel" aria-label="Bulk Topic Manager">
             <div className="bulk-manager-heading">
               <div><span className="bulk-manager-eyebrow">ANIMATION WORKSPACE · BATCH ACTIONS</span><h2>Bulk Topic Manager</h2><p>Select topics from the board or list, then apply updates together.</p></div>
@@ -959,6 +967,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
             </div>
             {bulkApplyMessage && <div className="bulk-manager-message" role="status">{bulkApplyMessage}</div>}
           </section>
+          </details>
         )}
 
         <div style={{ display: "flex", gap: 16, alignItems: "center", fontSize: 11, color: "#8FA5B3", marginBottom: 18, flexWrap: "wrap" }}>
@@ -1043,9 +1052,9 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                       const doneSteps = PHASES.filter((phase) => ["done", "skipped"].includes(topic.phases?.[phase.n] || "pending")).length;
                       const current = currentPhaseOf(topic);
                       return (
-                        <article
+                        <details
                           key={topic.id}
-                          className={`jira-topic-card${draggedTopicId === topic.id ? " is-dragging" : ""}`}
+                          className={`jira-topic-card jira-topic-card-disclosure${draggedTopicId === topic.id ? " is-dragging" : ""}`}
                           draggable
                           onDragStart={(event) => {
                             setDraggedTopicId(topic.id);
@@ -1054,13 +1063,15 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                           }}
                           onDragEnd={() => { setDraggedTopicId(null); setDragOverColumn(null); }}
                         >
+                          <summary><strong>{topic.name || "Untitled topic"}</strong><span>{current ? `${current.n}. ${current.label}` : "Workflow complete"}</span></summary>
+                          <div className="jira-topic-card-content">
                           <div className="jira-topic-card-top">
                             {isAnimation && <label className="bulk-topic-select"><input type="checkbox" checked={selectedTopicIds.includes(topic.id)} onChange={() => toggleTopicSelection(topic.id)} onClick={(event) => event.stopPropagation()} /><span>Select</span></label>}
                             <span className="jira-topic-key">{topic.id}</span>
                             <span className={`jira-topic-status${column.key === "done" ? " is-done" : ""}`}>{column.key === "done" ? "DONE" : "IN PROGRESS"}</span>
                           </div>
                           <div className="jira-topic-name">{topic.name}</div>
-                          {isAnimation && (() => { const now = new Date(); const key = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`; const late = !!topic.completionDate && topic.completionDate < key && !topic.uploaded; const ready = !topic.uploaded && ANIMATION_PHASES.slice(0,6).every((phase) => topic.phases?.[phase.n] === "done"); return <span className={`jira-priority-pill ${late ? "is-high" : ready || topic.completionDate === key ? "is-medium" : "is-normal"}`}>{late ? "HIGH · OVERDUE" : ready ? "READY TO PUBLISH" : topic.completionDate === key ? "DUE TODAY" : "NORMAL"}</span>; })()}
+                          {isAnimation && (() => { const now = new Date(); const key = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`; const late = !!topic.completionDate && topic.completionDate < key && !topic.uploaded; const ready = !topic.uploaded && ANIMATION_PHASES.every((phase) => topic.phases?.[phase.n] === "done"); return <span className={`jira-priority-pill ${late ? "is-high" : ready || topic.completionDate === key ? "is-medium" : "is-normal"}`}>{late ? "HIGH · OVERDUE" : ready ? "READY TO PUBLISH" : topic.completionDate === key ? "DUE TODAY" : "NORMAL"}</span>; })()}
                           <div className="jira-topic-meta">{(topic.accounts || []).length ? (topic.accounts || []).map(accountName).join(", ") : "Unassigned"}</div>
                           <div className="jira-topic-progress">
                             <span>{doneSteps}/{PHASES.length} phases</span>
@@ -1077,7 +1088,8 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                               <option value="done">All phases done</option>
                             </select>
                           </div>
-                        </article>
+                          </div>
+                        </details>
                       );
                     })}
                   </div>
@@ -1088,14 +1100,16 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
           </div>
         ) : boardView === "table" ? (
           <div className="topic-results-table-wrap"><table className="topic-results-table"><thead><tr><th>TOPIC</th><th>CHANNEL</th><th>CURRENT PHASE</th><th>PROGRESS</th><th>TARGET DATE</th><th>STATUS</th><th></th></tr></thead><tbody>
-            {visibleTopics.map((topic) => { const current = currentPhaseOf(topic); const doneSteps = PHASES.filter((phase) => ["done","skipped"].includes(topic.phases?.[phase.n] || "pending")).length; const uploaded = !!topic.uploaded || (isAnimation && topic.phases?.[7] === "done"); const ready = isAnimation && !uploaded && ANIMATION_PHASES.slice(0,6).every((phase) => topic.phases?.[phase.n] === "done"); return <tr key={topic.id}><td><div className="topic-table-name">{topic.name || "Untitled topic"}</div><small>{topic.id}</small></td><td>{(topic.accounts || []).length ? (topic.accounts || []).map(accountName).join(", ") : "Unassigned"}</td><td>{current ? `${current.n}. ${current.label}` : "All phases done"}</td><td><div className="topic-table-progress"><span>{doneSteps}/{PHASES.length}</span><i><b style={{width:`${doneSteps / PHASES.length * 100}%`}} /></i></div></td><td>{topic.completionDate || "—"}</td><td><span className={`topic-table-status ${uploaded ? "is-uploaded" : ready ? "is-ready" : current ? "is-active" : "is-done"}`}>{uploaded ? "UPLOADED" : ready ? "READY" : current ? "IN PROGRESS" : "DONE"}</span></td><td><button type="button" className="topic-table-open" onClick={() => openTopicCard(topic.id)}>Open ↗</button></td></tr>; })}
+            {visibleTopics.map((topic) => { const current = currentPhaseOf(topic); const doneSteps = PHASES.filter((phase) => ["done","skipped"].includes(topic.phases?.[phase.n] || "pending")).length; const uploaded = !!topic.uploaded; const ready = isAnimation && !uploaded && ANIMATION_PHASES.every((phase) => topic.phases?.[phase.n] === "done"); return <tr key={topic.id}><td><div className="topic-table-name">{topic.name || "Untitled topic"}</div><small>{topic.id}</small></td><td>{(topic.accounts || []).length ? (topic.accounts || []).map(accountName).join(", ") : "Unassigned"}</td><td>{current ? `${current.n}. ${current.label}` : "All phases done"}</td><td><div className="topic-table-progress"><span>{doneSteps}/{PHASES.length}</span><i><b style={{width:`${doneSteps / PHASES.length * 100}%`}} /></i></div></td><td>{topic.completionDate || "—"}</td><td><span className={`topic-table-status ${uploaded ? "is-uploaded" : ready ? "is-ready" : current ? "is-active" : "is-done"}`}>{uploaded ? "UPLOADED" : ready ? "READY" : current ? "IN PROGRESS" : "DONE"}</span></td><td><button type="button" className="topic-table-open" onClick={() => openTopicCard(topic.id)}>Open ↗</button></td></tr>; })}
             {!visibleTopics.length && <tr><td colSpan="7" className="topic-table-empty">No topics match these filters. Try clearing one or more filters.</td></tr>}
           </tbody></table></div>
         ) : (
         <div id="topics-grid" className="topics-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 14 }}>
           {visibleTopics.length === 0 && <div style={{ gridColumn: "1 / -1", color: "#6B7D8C", fontSize: 13, padding: "20px 0" }}>No topics for this account yet. Add one above.</div>}
           {visibleTopics.map((t) => (
-            <div key={t.id} className="topic-tile" style={{ background: "#1D2E3B", border: "1px solid #2C4053", borderRadius: 8, padding: 16, opacity: t.closed ? 0.55 : 1, minWidth: 0, overflow: "hidden", overflowWrap: "anywhere" }}>
+            <details key={t.id} className="topic-tile-disclosure">
+              <summary><strong>{t.name || "Untitled topic"}</strong><span>{currentPhaseOf(t) ? `${currentPhaseOf(t).n}. ${currentPhaseOf(t).label}` : "Workflow complete"}</span></summary>
+            <div className="topic-tile" style={{ background: "#1D2E3B", border: "1px solid #2C4053", borderRadius: 8, padding: 16, opacity: t.closed ? 0.55 : 1, minWidth: 0, overflow: "hidden", overflowWrap: "anywhere" }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
                 {isAnimation && <label className="bulk-topic-select"><input type="checkbox" checked={selectedTopicIds.includes(t.id)} onChange={() => toggleTopicSelection(t.id)} /><span>Select</span></label>}
                 <input value={t.name} onChange={(e) => updateTopic(t.id, { name: e.target.value })} style={{ fontFamily: "'Fraunces', Georgia, serif", fontSize: 17, fontWeight: 600, flex: "1 1 100px", minWidth: 0, border: "none", background: "transparent", padding: "2px 0" }} />
@@ -1211,6 +1225,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
 
               <div style={{ fontSize: 10, color: "#5A6E7C", marginTop: 8, textAlign: "right" }}>updated {timeAgo(t.updated)}</div>
             </div>
+            </details>
           ))}
         </div>
         )}
@@ -1479,11 +1494,11 @@ function AnimationCommandCenter({ user, onOpenTopic, onNavigate }) {
   const todayKey = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
   const weekAgo = new Date(today); weekAgo.setDate(weekAgo.getDate() - 6);
   const weekKey = `${weekAgo.getFullYear()}-${String(weekAgo.getMonth()+1).padStart(2,"0")}-${String(weekAgo.getDate()).padStart(2,"0")}`;
-  const phaseFor = (topic) => ANIMATION_PHASES.find((phase) => (topic.phases?.[phase.n] || "pending") !== "done") || ANIMATION_PHASES[6];
-  const isUploaded = (topic) => !!topic.uploaded || topic.phases?.[7] === "done";
+  const phaseFor = (topic) => ANIMATION_PHASES.find((phase) => (topic.phases?.[phase.n] || "pending") !== "done") || ANIMATION_PHASES[3];
+  const isUploaded = (topic) => !!topic.uploaded;
   const active = topics.filter((topic) => !isUploaded(topic));
   const uploaded = topics.filter(isUploaded);
-  const ready = topics.filter((topic) => !isUploaded(topic) && ANIMATION_PHASES.slice(0, 6).every((phase) => topic.phases?.[phase.n] === "done"));
+  const ready = topics.filter((topic) => !isUploaded(topic) && ANIMATION_PHASES.every((phase) => topic.phases?.[phase.n] === "done"));
   const overdue = topics.filter((topic) => !isUploaded(topic) && topic.completionDate && topic.completionDate < todayKey);
   const dueToday = topics.filter((topic) => !isUploaded(topic) && topic.completionDate === todayKey);
   const publishedThisWeek = uploaded.filter((topic) => {
@@ -1575,10 +1590,10 @@ function ActivityCenter({ user, onOpenTopic }) {
     const ref = doc(db, "users", user.uid, "animationTracker", "main");
     return onSnapshot(ref, (snap) => { const saved = snap.exists() ? snap.data() : {topics:[]}; setTopics(migrateTopics(saved.topics || [], true, true)); setLoading(false); }, () => setLoading(false));
   }, [user.uid]);
-  const rows = topics.map((topic) => ({...topic, activityTime: topic.updated || 0, status: topic.uploaded || topic.phases?.[7] === "done" ? "uploaded" : topic.closed ? "closed" : "active"})).filter((topic) => filter === "all" || topic.status === filter).sort((a,b) => b.activityTime-a.activityTime);
+  const rows = topics.map((topic) => ({...topic, activityTime: topic.updated || 0, status: topic.uploaded ? "uploaded" : topic.closed ? "closed" : "active"})).filter((topic) => filter === "all" || topic.status === filter).sort((a,b) => b.activityTime-a.activityTime);
   const format = (stamp) => stamp ? new Date(stamp).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}) : "Date unavailable";
   if (loading) return <div className="activity-page"><div className="command-loading">Loading activity…</div></div>;
-  return <div className="activity-page"><div className="command-heading-row"><div><div className="command-eyebrow">VIGNANIKAHUB / WORKSPACE</div><h1>Activity Center</h1><p>A live, read-only view of recently updated animation topics.</p></div><div className="command-actions"><button className="command-primary" onClick={() => onOpenTopic(rows[0]?.id)} disabled={!rows.length}>Open latest topic ↗</button></div></div><div className="activity-summary"><div><strong>{topics.length}</strong><span>Total topics</span></div><div><strong>{topics.filter(t => (Date.now()-(t.updated||0)) < 86400000).length}</strong><span>Updated in 24 hours</span></div><div><strong>{topics.filter(t => t.uploaded || t.phases?.[7] === "done").length}</strong><span>Uploaded</span></div></div><div className="activity-toolbar"><div><h2>Recent activity</h2><p>Sorted by latest topic update</p></div><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All activity</option><option value="active">In production</option><option value="uploaded">Uploaded</option><option value="closed">Closed</option></select></div><div className="activity-feed">{rows.length ? rows.map((topic) => { const phase = ANIMATION_PHASES.find(p => !["done","skipped"].includes(topic.phases?.[p.n] || "pending")); return <button className="activity-row" key={topic.id} onClick={() => onOpenTopic(topic.id)}><span className={`activity-marker ${topic.status}`} /><span className="activity-row-main"><strong>{topic.name || "Untitled topic"}</strong><small>{topic.status === "uploaded" ? "Marked as uploaded" : topic.status === "closed" ? "Topic closed" : `Production updated · ${phase?.label || "Workflow complete"}`}</small></span><time>{format(topic.activityTime)}</time><b>›</b></button>; }) : <div className="command-empty"><strong>No activity found</strong><span>Try another filter or update a topic in the board.</span></div>}</div><p className="activity-footnote">Activity is derived from each topic’s existing <code>updated</code> timestamp. No new event log or Firebase collection is created.</p></div>;
+  return <div className="activity-page"><div className="command-heading-row"><div><div className="command-eyebrow">VIGNANIKAHUB / WORKSPACE</div><h1>Activity Center</h1><p>A live, read-only view of recently updated animation topics.</p></div><div className="command-actions"><button className="command-primary" onClick={() => onOpenTopic(rows[0]?.id)} disabled={!rows.length}>Open latest topic ↗</button></div></div><div className="activity-summary"><div><strong>{topics.length}</strong><span>Total topics</span></div><div><strong>{topics.filter(t => (Date.now()-(t.updated||0)) < 86400000).length}</strong><span>Updated in 24 hours</span></div><div><strong>{topics.filter(t => t.uploaded).length}</strong><span>Uploaded</span></div></div><div className="activity-toolbar"><div><h2>Recent activity</h2><p>Sorted by latest topic update</p></div><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All activity</option><option value="active">In production</option><option value="uploaded">Uploaded</option><option value="closed">Closed</option></select></div><div className="activity-feed">{rows.length ? rows.map((topic) => { const phase = ANIMATION_PHASES.find(p => !["done","skipped"].includes(topic.phases?.[p.n] || "pending")); return <button className="activity-row" key={topic.id} onClick={() => onOpenTopic(topic.id)}><span className={`activity-marker ${topic.status}`} /><span className="activity-row-main"><strong>{topic.name || "Untitled topic"}</strong><small>{topic.status === "uploaded" ? "Marked as uploaded" : topic.status === "closed" ? "Topic closed" : `Production updated · ${phase?.label || "Workflow complete"}`}</small></span><time>{format(topic.activityTime)}</time><b>›</b></button>; }) : <div className="command-empty"><strong>No activity found</strong><span>Try another filter or update a topic in the board.</span></div>}</div><p className="activity-footnote">Activity is derived from each topic’s existing <code>updated</code> timestamp. No new event log or Firebase collection is created.</p></div>;
 }
 
 function AnimationProductionCalendar({ user, onOpenTopic }) {
@@ -1625,10 +1640,10 @@ function AnimationProductionCalendar({ user, onOpenTopic }) {
   const first = new Date(month.getFullYear(), month.getMonth(), 1);
   const start = new Date(first); start.setDate(first.getDate() - first.getDay());
   const cells = Array.from({length:42}, (_,i) => { const d = new Date(start); d.setDate(start.getDate()+i); return d; });
-  const activeTopics = topics.filter((topic) => !(topic.uploaded || topic.phases?.[7] === "done"));
+  const activeTopics = topics.filter((topic) => !(topic.uploaded));
   const unscheduled = activeTopics.filter((topic) => !topic.completionDate);
   const scheduled = topics.filter((topic) => topic.completionDate && topic.completionDate.startsWith(monthKey));
-  const phaseFor = (topic) => ANIMATION_PHASES.find((phase) => (topic.phases?.[phase.n] || "pending") !== "done") || ANIMATION_PHASES[6];
+  const phaseFor = (topic) => ANIMATION_PHASES.find((phase) => (topic.phases?.[phase.n] || "pending") !== "done") || ANIMATION_PHASES[3];
   const dayTopics = (date) => topics.filter((topic) => topic.completionDate === keyOf(date));
   const changeMonth = (delta) => setMonth(new Date(month.getFullYear(), month.getMonth()+delta, 1));
   const dropOnDate = (event, dateKey) => { event.preventDefault(); if (draggedId) moveDate(draggedId, dateKey); };
@@ -1653,7 +1668,7 @@ function AnimationProductionCalendar({ user, onOpenTopic }) {
           const dateKey=keyOf(date); const items=dayTopics(date); const inMonth=date.getMonth()===month.getMonth();
           return <div key={dateKey} className={`calendar-day ${inMonth?"":"is-outside"} ${dateKey===todayKey?"is-today":""}`} onDragOver={(e)=>e.preventDefault()} onDrop={(e)=>dropOnDate(e,dateKey)}>
             <div className="calendar-day-number">{date.getDate()}</div>
-            <div className="calendar-day-topics">{items.slice(0,4).map(topic=><button key={topic.id} draggable onDragStart={()=>setDraggedId(topic.id)} onDragEnd={()=>setDraggedId(null)} onClick={()=>onOpenTopic(topic.id)} className={`calendar-topic-chip ${topic.uploaded||topic.phases?.[7]==="done"?"is-uploaded":""}`} title={`${topic.name} · ${phaseFor(topic).label}`}><span>{topic.name||"Untitled"}</span><small>{topic.uploaded||topic.phases?.[7]==="done"?"Uploaded":phaseFor(topic).label}</small></button>)}{items.length>4&&<span className="calendar-more">+{items.length-4} more</span>}</div>
+            <div className="calendar-day-topics">{items.slice(0,4).map(topic=><button key={topic.id} draggable onDragStart={()=>setDraggedId(topic.id)} onDragEnd={()=>setDraggedId(null)} onClick={()=>onOpenTopic(topic.id)} className={`calendar-topic-chip ${topic.uploaded?"is-uploaded":""}`} title={`${topic.name} · ${phaseFor(topic).label}`}><span>{topic.name||"Untitled"}</span><small>{topic.uploaded?"Uploaded":phaseFor(topic).label}</small></button>)}{items.length>4&&<span className="calendar-more">+{items.length-4} more</span>}</div>
           </div>;
         })}</div>
         <div className="calendar-legend"><span><i className="legend-active"/> In production</span><span><i className="legend-uploaded"/> Uploaded</span><span>Drag a topic to another date to reschedule its target date</span></div>

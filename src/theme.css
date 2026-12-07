@@ -1355,3 +1355,33 @@ Do not replace your current theme.css: this preserves the Aurora theme you alrea
 .topic-table-empty{text-align:center!important;padding:30px!important;color:var(--studio-muted,#8FA5B3)!important}
 @media(max-width:900px){.topic-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.topic-discovery-panel{padding:11px}.topic-discovery-search-row{align-items:stretch;flex-direction:column}.topic-discovery-primary{width:100%}.topic-filter-grid{grid-template-columns:1fr 1fr}.topic-discovery-footer{align-items:flex-start;flex-direction:column}.topic-discovery-actions{width:100%}.topic-discovery-actions select{flex:1;min-width:100%}.topic-quick-filters{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.topic-quick-filters button{flex-shrink:0}}
+
+
+/* Collapsible workspace panels */
+.workspace-collapsible { margin: 0 0 14px; border: 1px solid var(--studio-border, #2C4053); border-radius: 12px; background: var(--studio-surface, #1D2E3B); overflow: hidden; }
+.workspace-collapsible > summary { list-style: none; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 12px 16px; cursor: pointer; color: var(--studio-text, #E9E1CC); font-size: 13px; font-weight: 700; letter-spacing: .02em; user-select: none; }
+.workspace-collapsible > summary::-webkit-details-marker { display: none; }
+.workspace-collapsible > summary::after { content: '+'; margin-left: auto; color: var(--studio-accent, #48DFBD); font-size: 19px; font-weight: 400; }
+.workspace-collapsible[open] > summary::after { content: '−'; }
+.workspace-collapsible > summary > span { display: inline-flex; width: 25px; height: 25px; align-items: center; justify-content: center; border-radius: 7px; background: color-mix(in srgb, var(--studio-accent, #48DFBD) 12%, transparent); color: var(--studio-accent, #48DFBD); }
+.workspace-collapsible > summary small { color: var(--studio-muted, #8FA5B3); font-size: 11px; font-weight: 400; letter-spacing: 0; }
+.workspace-collapsible[open] > section { margin: 0; border: 0; border-top: 1px solid var(--studio-border, #2C4053); border-radius: 0; }
+@media (max-width: 640px) { .workspace-collapsible > summary { flex-wrap: wrap; } .workspace-collapsible > summary small { flex-basis: 100%; margin-left: 35px; margin-top: -7px; } }
+
+.topic-tile-disclosure { min-width: 0; align-self: start; border: 1px solid var(--studio-border, #2C4053); border-radius: 10px; overflow: hidden; background: var(--studio-surface, #1D2E3B); }
+.topic-tile-disclosure > summary { list-style: none; min-height: 58px; padding: 12px 14px; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.topic-tile-disclosure > summary::-webkit-details-marker { display: none; }
+.topic-tile-disclosure > summary strong { min-width: 0; flex: 1; color: var(--studio-text, #E9E1CC); font-size: 13px; overflow-wrap: anywhere; }
+.topic-tile-disclosure > summary span { color: var(--studio-muted, #8FA5B3); font-size: 10px; text-align: right; }
+.topic-tile-disclosure > summary::after { content: '+'; color: var(--studio-accent, #48DFBD); font-size: 18px; }
+.topic-tile-disclosure[open] > summary::after { content: '−'; }
+.topic-tile-disclosure > .topic-tile { border: 0 !important; border-top: 1px solid var(--studio-border, #2C4053) !important; border-radius: 0 !important; }
+
+.jira-topic-card-disclosure { padding: 0 !important; overflow: hidden; }
+.jira-topic-card-disclosure > summary { list-style: none; display: flex; flex-direction: column; gap: 5px; padding: 12px 13px; cursor: pointer; }
+.jira-topic-card-disclosure > summary::-webkit-details-marker { display: none; }
+.jira-topic-card-disclosure > summary strong { color: var(--studio-text, #E9E1CC); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.jira-topic-card-disclosure > summary span { color: var(--studio-muted, #8FA5B3); font-size: 10px; }
+.jira-topic-card-disclosure > summary::after { content: '＋ Expand'; color: var(--studio-accent, #48DFBD); font-size: 10px; }
+.jira-topic-card-disclosure[open] > summary::after { content: '− Collapse'; }
+.jira-topic-card-disclosure > .jira-topic-card-content { padding: 0 13px 13px; border-top: 1px solid var(--studio-border, #2C4053); }
