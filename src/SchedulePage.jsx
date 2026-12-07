@@ -7,8 +7,6 @@ const DAY_LABELS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 // Indexed by Date.getDay() (0=Sun..6=Sat): "both" = Long-form + Short, "short" = Short only.
 const WEEKLY_RHYTHM = ["both", "both", "short", "both", "short", "both", "short"];
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const HISTORY_PHASES = ["Topic Generator", "Script generation", "Environment Prompts", "Scene Image Prompts", "Image-to-Video Prompts", "Video Editing", "Metadata", "Thumbnail"];
-const ANIMATION_PHASES = ["Script created", "Speech generated", "Animation generated", "Video edit", "SEO created for Instagram", "SEO created for YouTube", "Uploaded"];
 
 function pad(n) {
   return String(n).padStart(2, "0");
@@ -51,6 +49,9 @@ function buildEntries(topics, customEntries) {
 }
 
 export default function SchedulePage({ user, onOpenTopic, variant = "history" }) {
+  const isAnimation = variant === "animation";
+  const scheduleCollection = isAnimation ? "animationTracker" : "tracker";
+  const weeklyRhythm = isAnimation ? Array(7).fill("short") : WEEKLY_RHYTHM;
   const [topics, setTopics] = useState(null);
   const [customEntries, setCustomEntries] = useState([]);
   const [dayTypes, setDayTypes] = useState({}); // weekday index (0-6) -> "both" | "short" | "full" | "none"
@@ -60,12 +61,9 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
   const [customDraftText, setCustomDraftText] = useState(""); // text for the custom-entry input in the picker
   const [shortDateDrafts, setShortDateDrafts] = useState({}); // topicId -> draft date string for the Shorts panel
   const [shortsOpen, setShortsOpen] = useState(true);
-  const [draggedWorkTopicId, setDraggedWorkTopicId] = useState(null);
-  const [dragOverWorkColumn, setDragOverWorkColumn] = useState(null);
   const [saveState, setSaveState] = useState("synced");
   const suppressNextSnapshot = useRef(false);
-  const collectionName = variant === "animation" ? "animationTracker" : "tracker";
-  const docRef = useRef(doc(db, "users", user.uid, collectionName, "main"));
+  const docRef = useRef(doc(db, "users", user.uid, scheduleCollection, "main"));
 
   useEffect(() => {
     let unsub;
@@ -158,37 +156,6 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
   }
 
   const entries = buildEntries(topics, customEntries);
-  const workflowPhases = variant === "animation" ? ANIMATION_PHASES : HISTORY_PHASES;
-  const getCurrentPhase = (topic) => {
-    for (let i = 0; i < workflowPhases.length; i += 1) {
-      const status = topic.phases?.[i + 1] || "pending";
-      if (status !== "done" && status !== "skipped") return { number: i + 1, label: workflowPhases[i] };
-    }
-    return null;
-  };
-  const openWorkTopics = (topics || [])
-    .filter((topic) => !topic.completed)
-    .map((topic) => ({ topic, phase: getCurrentPhase(topic) }))
-    .filter((item) => item.phase)
-    .sort((a, b) => (b.topic.updated || 0) - (a.topic.updated || 0));
-  const workCounts = workflowPhases.map((label, index) => ({
-    label,
-    count: openWorkTopics.filter((item) => item.phase.number === index + 1).length,
-  }));
-  const moveWorkTopicToPhase = (topicId, targetNumber) => {
-    const topic = (topics || []).find((item) => item.id === topicId);
-    if (!topic) return;
-    const nextPhases = { ...(topic.phases || {}) };
-    workflowPhases.forEach((label, index) => {
-      const number = index + 1;
-      const currentStatus = nextPhases[number] || "pending";
-      if (number < targetNumber) nextPhases[number] = currentStatus === "skipped" ? "skipped" : "done";
-      else nextPhases[number] = "pending";
-    });
-    patchTopic(topicId, variant === "animation" && targetNumber < 7
-      ? { phases: nextPhases, uploaded: false, uploadedDate: "" }
-      : { phases: nextPhases });
-  };
   const entriesByDate = {};
   entries.forEach((e) => {
     (entriesByDate[e.date] = entriesByDate[e.date] || []).push(e);
@@ -221,11 +188,11 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
       return;
     }
     if (entry.status === "planned") {
-      patchTopic(entry.topicId, variant === "animation"
+      patchTopic(entry.topicId, isAnimation
         ? { uploaded: true, uploadedDate: entry.date, phases: { ...(topics.find((t) => t.id === entry.topicId)?.phases || {}), 7: "done" } }
         : { uploaded: true, uploadedDate: entry.date });
     } else {
-      patchTopic(entry.topicId, variant === "animation"
+      patchTopic(entry.topicId, isAnimation
         ? { uploaded: false, completionDate: entry.date, phases: { ...(topics.find((t) => t.id === entry.topicId)?.phases || {}), 7: "pending" } }
         : { uploaded: false, completionDate: entry.date });
     }
@@ -238,9 +205,7 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
       removeCustomEntry(entry.id);
       return;
     }
-    patchTopic(entry.topicId, variant === "animation"
-      ? { completionDate: "", uploaded: false, uploadedDate: "", phases: { ...(topics.find((t) => t.id === entry.topicId)?.phases || {}), 7: "pending" } }
-      : { completionDate: "", uploaded: false, uploadedDate: "" });
+    patchTopic(entry.topicId, { completionDate: "", uploaded: false, uploadedDate: "" });
   };
 
   // Only topics you've marked "Topic Completed: Yes" on the Ledger (and not
@@ -252,11 +217,14 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
   // full "Topic Completed" flag, since a short is often ready before the full video is.
   // A topic can be both a full video AND a short at once, so these two lists
   // are not mutually exclusive — a topic marked as a short still shows up here too.
-  const schedulableFullVideos = schedulableTopics;
-  const schedulableShorts = (topics || []).filter((t) => t.ytShortCreated && !t.uploaded);
-  // For the SHORTS panel display — every short regardless of upload status,
-  // so it's a complete list, not just the ones still needing a date.
-  const allShorts = (topics || []).filter((t) => t.ytShortCreated && !t.uploaded);
+  const schedulableFullVideos = isAnimation ? [] : schedulableTopics;
+  const schedulableShorts = isAnimation
+    ? (topics || []).filter((t) => !t.uploaded)
+    : (topics || []).filter((t) => t.ytShortCreated && !t.uploaded);
+  // Animation-channel topics are all treated as daily Shorts on this schedule.
+  const allShorts = isAnimation
+    ? (topics || [])
+    : (topics || []).filter((t) => t.ytShortCreated);
 
   const assignTopicToDay = (topicId, iso) => {
     patchTopic(topicId, { completionDate: iso });
@@ -273,8 +241,8 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
       <div style={{ maxWidth: 960, margin: "0 auto", paddingLeft: 40 }}>
         <div style={{ borderBottom: "1px solid #33475A", paddingBottom: 18, marginBottom: 22, display: "flex", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
           <div>
-            <div style={{ fontSize: 11, letterSpacing: "2.5px", color: "#5C8A80", marginBottom: 6 }}>{variant === "animation" ? "VIGNANIKAHUB · ANIMATION CONTENT" : "HISTORY YOUTUBE CONTENT"}</div>
-            <h1 style={{ fontFamily: "'Fraunces', Georgia, serif", fontSize: 30, fontWeight: 600, margin: 0 }}>Upload Schedule</h1>
+            <div style={{ fontSize: 11, letterSpacing: "2.5px", color: "#5C8A80", marginBottom: 6 }}>{isAnimation ? "2D ANIMATION CHANNEL" : "HISTORY YOUTUBE CONTENT"}</div>
+            <h1 style={{ fontFamily: "'Fraunces', Georgia, serif", fontSize: 30, fontWeight: 600, margin: 0 }}>{isAnimation ? "2D Animation Upload Schedule" : "Upload Schedule"}</h1>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <div style={{ fontSize: 11, color: saveState === "synced" ? "#4C9A5B" : "#6B7D8C" }}>{saveState}</div>
@@ -288,81 +256,13 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
           <span style={{ color: "#5A6E7C" }}>— click a topic name to open it on the Ledger, click the dot to flip its status, × to remove, + to add one</span>
         </div>
 
-        {/* Smart work queue: mirrors the tracker current-phase rules. */}
-        <div style={{ background: "#1D2E3B", border: "1px solid #2C4053", borderRadius: 10, padding: 14, marginBottom: 22 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
-            <div style={{ fontSize: 10, color: "#C9A54B", letterSpacing: 1 }}>SMART WORK QUEUE</div>
-            <div style={{ fontSize: 10, color: "#8FA5B3" }}>{openWorkTopics.length} open topics · next phase calculated automatically</div>
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
-            {workCounts.filter((item) => item.count > 0).map((item) => (
-              <span key={item.label} style={{ fontSize: 10, color: "#B9C3CB", background: "#14212B", border: "1px solid #33475A", borderRadius: 999, padding: "4px 8px" }}>
-                {item.label}: <strong style={{ color: "#D9A73B" }}>{item.count}</strong>
-              </span>
-            ))}
-            {openWorkTopics.length === 0 && <span style={{ fontSize: 11, color: "#6B7D8C" }}>No pending production work. All open topics have every phase resolved.</span>}
-          </div>
-          <div className="jira-board schedule-work-board">
-            {workflowPhases.map((label, index) => {
-              const number = index + 1;
-              const columnTopics = openWorkTopics.filter((item) => item.phase.number === number);
-              const columnKey = String(number);
-              return (
-                <section
-                  key={columnKey}
-                  className={`jira-column${dragOverWorkColumn === columnKey ? " is-over" : ""}`}
-                  onDragOver={(event) => { event.preventDefault(); setDragOverWorkColumn(columnKey); }}
-                  onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragOverWorkColumn(null); }}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    const id = event.dataTransfer.getData("text/work-topic-id") || draggedWorkTopicId;
-                    if (id) moveWorkTopicToPhase(id, number);
-                    setDraggedWorkTopicId(null);
-                    setDragOverWorkColumn(null);
-                  }}
-                >
-                  <div className="jira-column-head">
-                    <div className="jira-column-heading"><span className="jira-column-dot" />{number}. {label}</div>
-                    <span className="jira-column-count">{columnTopics.length}</span>
-                  </div>
-                  <div className="jira-column-body">
-                    {columnTopics.length === 0 && <div className="jira-empty-drop">Drop topic here</div>}
-                    {columnTopics.map(({ topic, phase }) => (
-                      <article
-                        key={topic.id}
-                        className={`jira-topic-card${draggedWorkTopicId === topic.id ? " is-dragging" : ""}`}
-                        draggable
-                        onDragStart={(event) => {
-                          setDraggedWorkTopicId(topic.id);
-                          event.dataTransfer.effectAllowed = "move";
-                          event.dataTransfer.setData("text/work-topic-id", topic.id);
-                        }}
-                        onDragEnd={() => { setDraggedWorkTopicId(null); setDragOverWorkColumn(null); }}
-                      >
-                        <div className="jira-topic-card-top"><span className="jira-topic-key">{topic.id}</span><span className="jira-topic-status">IN PROGRESS</span></div>
-                        <div className="jira-topic-name">{topic.name}</div>
-                        <div className="jira-topic-meta">Next: {phase.number}. {phase.label}</div>
-                        <div className="jira-topic-card-actions">
-                          <button type="button" onClick={() => openTopic(topic.id)}>Open topic ↗</button>
-                          <select aria-label={`Move ${topic.name} to another phase`} value={String(phase.number)} onChange={(event) => moveWorkTopicToPhase(topic.id, Number(event.target.value))}>
-                            {workflowPhases.map((phaseLabel, phaseIndex) => <option key={phaseIndex + 1} value={String(phaseIndex + 1)}>{phaseIndex + 1}. {phaseLabel}</option>)}
-                          </select>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                </section>
-              );
-            })}
-          </div>
-        </div>
-
         {/* Weekly rhythm reference */}
         <div style={{ background: "#1D2E3B", border: "1px solid #2C4053", borderRadius: 10, padding: 14, marginBottom: 22 }}>
           <div style={{ fontSize: 10, color: "#C9A54B", marginBottom: 10 }}>ACTUAL UPLOAD PLAN</div>
+          {isAnimation && <div style={{ fontSize: 11, color: "#8FA5B3", marginBottom: 10 }}>One 2D Animation Short every day — Monday to Sunday.</div>}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6, fontSize: 11 }}>
             {DAY_LABELS.map((label, i) => {
-              const plan = WEEKLY_RHYTHM[i] === "short" ? "Short only" : "Long-form + Short";
+              const plan = weeklyRhythm[i] === "short" ? "Short only" : "Long-form + Short";
               return (
                 <div key={label} style={{ textAlign: "center" }}>
                   <div style={{ color: "#8FA5B3", marginBottom: 3 }}>{label[0]}{label.slice(1).toLowerCase()}</div>
@@ -376,11 +276,11 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
         {/* Planned weekly schedule — editable version: choose a video type per weekday and add topics directly */}
         <div style={{ background: "#1D2E3B", border: "1px solid #2C4053", borderRadius: 10, padding: 14, marginBottom: 22 }}>
           <div style={{ fontSize: 10, color: "#C9A54B", marginBottom: 4 }}>PLANNED WEEKLY SCHEDULE</div>
-          <div style={{ fontSize: 10, color: "#5A6E7C", marginBottom: 10 }}>Set what type of video goes out each day, and add topics straight from here.</div>
+          <div style={{ fontSize: 10, color: "#5A6E7C", marginBottom: 10 }}>{isAnimation ? "Plan one Short for every day, and add topics straight from here." : "Set what type of video goes out each day, and add topics straight from here."}</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 6, fontSize: 11 }}>
             {weekDays.map((d, i) => {
               const iso = isoDate(d);
-              const dayType = dayTypes[i] || "none";
+              const dayType = isAnimation ? "short" : (dayTypes[i] || "none");
               return (
                 <div key={iso} style={{ textAlign: "center", minWidth: 0 }}>
                   <div style={{ color: "#8FA5B3", marginBottom: 4 }}>{DAY_LABELS[i][0]}{DAY_LABELS[i].slice(1).toLowerCase()} {d.getDate()}</div>
@@ -389,10 +289,12 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
                     onChange={(e) => updateDayType(i, e.target.value)}
                     style={{ width: "100%", fontSize: 10, padding: "4px 2px", marginBottom: 6 }}
                   >
-                    <option value="none">— none —</option>
-                    <option value="both">Long-form + Short</option>
-                    <option value="full">Long-form only</option>
-                    <option value="short">Short only</option>
+                    {!isAnimation && <option value="none">— none —</option>}
+                    {isAnimation ? <option value="short">Short only</option> : <>
+                      <option value="both">Long-form + Short</option>
+                      <option value="full">Long-form only</option>
+                      <option value="short">Short only</option>
+                    </>}
                   </select>
                   <button
                     onClick={() => setPickerDate(iso)}
@@ -561,7 +463,7 @@ export default function SchedulePage({ user, onOpenTopic, variant = "history" })
           {shortsOpen && (
             <>
               {allShorts.length === 0 && (
-                <div style={{ fontSize: 12, color: "#6B7D8C" }}>No pending Shorts — mark "YouTube Short created?" on a topic that is not yet uploaded, and it will appear here.</div>
+                <div style={{ fontSize: 12, color: "#6B7D8C" }}>No shorts yet — check "YouTube Short created?" on a topic in the Production Ledger and it shows up here automatically.</div>
               )}
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {allShorts.map((t) =>

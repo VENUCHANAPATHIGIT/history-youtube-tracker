@@ -839,8 +839,9 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                 <button onClick={() => setTrackerDetail(null)} style={{ background: "transparent", border: "none", color: "#8FA5B3", fontSize: 16, cursor: "pointer", lineHeight: 1 }} title="Close details">×</button>
               </div>
               {detailTopics.length === 0 && <div style={{ fontSize: 12, color: "#6B7D8C" }}>No topics here right now.</div>}
+              <div className="tracker-detail-scroll" style={{ maxHeight: 300, overflowY: "auto", paddingRight: 6 }}>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: 10 }}>
-                {detailTopics.map((t) => {
+                {detailTopics.slice(0, 12).map((t) => {
                   const cp = currentPhaseOf(t);
                   const done = doneCountOf(t);
                   return (
@@ -877,6 +878,8 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                     </div>
                   );
                 })}
+              </div>
+              {detailTopics.length > 12 && <div className="tracker-detail-more">Showing 12 of {detailTopics.length} topics. Use Topic Discovery below to search and open the full list.</div>}
               </div>
             </div>
           )}
@@ -1640,6 +1643,8 @@ function AnimationProductionCalendar({ user, onOpenTopic }) {
   const first = new Date(month.getFullYear(), month.getMonth(), 1);
   const start = new Date(first); start.setDate(first.getDate() - first.getDay());
   const cells = Array.from({length:42}, (_,i) => { const d = new Date(start); d.setDate(start.getDate()+i); return d; });
+  const todayMonthKey = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}`;
+  const weekRowStart = monthKey === todayMonthKey ? Math.floor((today.getDate()-1+first.getDay())/7)*7 : 0;
   const activeTopics = topics.filter((topic) => !(topic.uploaded));
   const unscheduled = activeTopics.filter((topic) => !topic.completionDate);
   const scheduled = topics.filter((topic) => topic.completionDate && topic.completionDate.startsWith(monthKey));
@@ -1679,6 +1684,77 @@ function AnimationProductionCalendar({ user, onOpenTopic }) {
       </aside>
     </div>
     {saving&&<div className="calendar-saving">Saving date to Firebase…</div>}
+  </div>;
+}
+
+function AnimationUploadCalendar({ user, onOpenTopic }) {
+  const [topics, setTopics] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [view, setView] = useState("month");
+  const [draggedId, setDraggedId] = useState(null);
+  const today = new Date();
+  const keyOf = (date) => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
+  const todayKey = keyOf(today);
+  const monthKey = `${month.getFullYear()}-${String(month.getMonth()+1).padStart(2,"0")}`;
+  useEffect(() => {
+    const ref = doc(db, "users", user.uid, "animationTracker", "main");
+    return onSnapshot(ref, (snap) => {
+      const saved = snap.exists() ? snap.data() : { topics: [] };
+      setTopics(migrateTopics(saved.topics || [], true, true));
+      setLoading(false); setError("");
+    }, () => { setError("Could not load the upload calendar. Check your connection and permissions."); setLoading(false); });
+  }, [user.uid]);
+  const persistTopicPatch = async (topicId, patch) => {
+    setSaving(true); setError("");
+    try {
+      const ref = doc(db, "users", user.uid, "animationTracker", "main");
+      await runTransaction(db, async (transaction) => {
+        const snap = await transaction.get(ref);
+        if (!snap.exists()) throw new Error("Animation workspace was not found.");
+        const data = snap.data();
+        const updatedTopics = (data.topics || []).map((item) => item.id === topicId ? { ...item, ...patch, updated: Date.now() } : item);
+        transaction.set(ref, { ...data, topics: updatedTopics });
+      });
+    } catch (e) { setError("Your change could not be saved. Please try again."); }
+    finally { setSaving(false); setDraggedId(null); }
+  };
+  const dateFor = (topic) => topic.uploaded ? (topic.uploadedDate || topic.uploadDetails?.publishDate || "") : (topic.completionDate || "");
+  const entries = topics.filter((topic) => dateFor(topic));
+  const scheduled = entries.filter((topic) => !topic.uploaded && dateFor(topic).startsWith(monthKey));
+  const published = entries.filter((topic) => topic.uploaded && dateFor(topic).startsWith(monthKey));
+  const unscheduled = topics.filter((topic) => !topic.uploaded && !topic.completionDate);
+  const first = new Date(month.getFullYear(), month.getMonth(), 1);
+  const start = new Date(first); start.setDate(first.getDate() - first.getDay());
+  const cells = Array.from({length:42}, (_,i) => { const d = new Date(start); d.setDate(start.getDate()+i); return d; });
+  const changeMonth = (delta) => setMonth(new Date(month.getFullYear(), month.getMonth()+delta, 1));
+  const dayTopics = (date) => entries.filter((topic) => dateFor(topic) === keyOf(date));
+  const dropOnDate = (event, dateKey) => { event.preventDefault(); if (draggedId) { const topic = topics.find(t => t.id === draggedId); persistTopicPatch(draggedId, topic?.uploaded ? { uploadedDate: dateKey } : { completionDate: dateKey }); } };
+  if (loading) return <div className="animation-calendar"><div className="command-loading">Loading upload calendar…</div></div>;
+  return <div className="animation-calendar">
+    <div className="command-heading-row"><div><div className="command-eyebrow">VIGNANIKAHUB / ANIMATION WORKSPACE</div><h1>2D Animation Upload Schedule</h1><p>Plan daily Shorts uploads, track published dates, and reschedule topics from one calendar</p></div><div className="command-actions"><button className="command-secondary" onClick={() => onOpenTopic(null)}>Open animation board ↗</button><button className="command-primary" onClick={() => {setMonth(new Date(today.getFullYear(),today.getMonth(),1));setView("month");}}>Today</button></div></div>
+    {error && <div className="command-error">{error}</div>}
+    <div className="calendar-summary-row">
+      <div className="command-metric"><span className="command-metric-label">PLANNED THIS MONTH</span><strong>{scheduled.length}</strong><small>Shorts scheduled to upload</small></div>
+      <div className="command-metric"><span className="command-metric-label">PUBLISHED THIS MONTH</span><strong>{published.length}</strong><small>Marked as uploaded</small></div>
+      <div className="command-metric"><span className="command-metric-label">UNSCHEDULED</span><strong>{unscheduled.length}</strong><small>Topics without an upload date</small></div>
+    </div>
+    <div className="calendar-layout">
+      <section className="command-panel calendar-main-panel">
+        <div className="calendar-toolbar"><div className="calendar-month-control"><button onClick={()=>changeMonth(-1)} aria-label="Previous month">‹</button><h2>{month.toLocaleDateString(undefined,{month:"long",year:"numeric"})}</h2><button onClick={()=>changeMonth(1)} aria-label="Next month">›</button></div><div className="calendar-view-switch"><button className={view==="month"?"is-selected":""} onClick={()=>setView("month")}>Month</button><button className={view==="week"?"is-selected":""} onClick={()=>setView("week")}>Week</button></div></div>
+        <div className="calendar-weekdays">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(day=><span key={day}>{day}</span>)}</div>
+        <div className={`calendar-grid ${view==="week"?"is-week":""}`}>{(view==="week"?cells.slice(weekRowStart,weekRowStart+7):cells).map((date)=>{const dateKey=keyOf(date);const items=dayTopics(date);const inMonth=date.getMonth()===month.getMonth();return <div key={dateKey} className={`calendar-day ${inMonth?"":"is-outside"} ${dateKey===todayKey?"is-today":""}`} onDragOver={(e)=>e.preventDefault()} onDrop={(e)=>dropOnDate(e,dateKey)}><div className="calendar-day-number">{date.getDate()}</div><div className="calendar-day-topics">{items.slice(0,4).map(topic=><button key={topic.id} draggable onDragStart={()=>setDraggedId(topic.id)} onDragEnd={()=>setDraggedId(null)} onClick={()=>onOpenTopic(topic.id)} className={`calendar-topic-chip ${topic.uploaded?"is-uploaded":""}`} title={topic.name}><span>{topic.name||"Untitled topic"}</span><small>{topic.uploaded?"Published":"Planned Short"}</small></button>)}{items.length>4&&<span className="calendar-more">+{items.length-4} more</span>}</div></div>;})}</div>
+        <div className="calendar-legend"><span><i className="legend-active"/> Planned upload</span><span><i className="legend-uploaded"/> Published</span><span>Drag a topic to another date to reschedule</span></div>
+      </section>
+      <aside className="command-panel calendar-unscheduled"><div className="command-panel-heading"><div><h2>Unscheduled topics</h2><p>Schedule a topic or mark it uploaded</p></div><span className="command-count">{unscheduled.length}</span></div>
+        {unscheduled.length ? <div className="calendar-unscheduled-list">{unscheduled.map(topic=><div key={topic.id} className="calendar-unscheduled-item"><button onClick={()=>onOpenTopic(topic.id)}><strong>{topic.name||"Untitled topic"}</strong><small>Not scheduled</small></button><span className="calendar-grip" title="Drag from here" draggable onDragStart={()=>setDraggedId(topic.id)} onDragEnd={()=>setDraggedId(null)}>⠿</span></div>)}</div> : <div className="command-empty"><strong>All topics are scheduled</strong><span>New topics without upload dates will appear here.</span></div>}
+        <div className="calendar-side-note"><strong>Upload tracking</strong><span>Calendar dates use the existing <code>completionDate</code> for planned uploads and <code>uploadedDate</code> for published Shorts. Firebase data structure stays unchanged.</span></div>
+      </aside>
+    </div>
+    <section className="command-panel" style={{marginTop:14}}><div className="command-panel-heading"><div><h2>Upload activity</h2><p>Scheduled and published topics for {month.toLocaleDateString(undefined,{month:"long",year:"numeric"})}</p></div><span className="command-count">{scheduled.length+published.length}</span></div>{entries.filter(t=>dateFor(t).startsWith(monthKey)).sort((a,b)=>dateFor(a).localeCompare(dateFor(b))).length ? <div className="upload-calendar-list">{entries.filter(t=>dateFor(t).startsWith(monthKey)).sort((a,b)=>dateFor(a).localeCompare(dateFor(b))).map(topic=><div className="upload-calendar-row" key={topic.id}><span className={`upload-calendar-dot ${topic.uploaded?"is-uploaded":""}`}/><button className="upload-calendar-topic" onClick={()=>onOpenTopic(topic.id)}><strong>{topic.name||"Untitled topic"}</strong><small>{dateFor(topic)} · {topic.uploaded?"Published":"Planned"}</small></button><button className="upload-calendar-action" onClick={()=>persistTopicPatch(topic.id,topic.uploaded?{uploaded:false,completionDate:topic.uploadedDate||topic.completionDate||"",uploadedDate:""}:{uploaded:true,uploadedDate:topic.completionDate||keyOf(today)})}>{topic.uploaded?"Revert to planned":"Mark uploaded"}</button></div>)}</div> : <div className="command-empty"><strong>No uploads in this month</strong><span>Schedule topics by dragging them onto a date.</span></div>}</section>
+    {saving&&<div className="calendar-saving">Saving upload schedule to Firebase…</div>}
   </div>;
 }
 
@@ -1860,7 +1936,7 @@ export default function App() {
           {page === "animation" && <Tracker user={user} variant="animation" focusTopicId={focusTopicId} onFocusConsumed={() => setFocusTopicId(null)} />}
           {page === "flow" && <FlowPlanner user={user} />}
           {page === "schedule" && <SchedulePage user={user} onOpenTopic={openTopicInLedger} />}
-          {page === "animationSchedule" && <SchedulePage user={user} variant="animation" onOpenTopic={(topicId) => { setFocusTopicId(topicId); setPage("animation"); }} />}
+          {page === "animationSchedule" && <AnimationUploadCalendar user={user} onOpenTopic={(topicId) => { if (topicId) setFocusTopicId(topicId); setPage("animation"); }} />}
           {page === "envgen" && <EnvPromptGenerator user={user} />}
           {page === "scenegen" && <ScenePromptGenerator user={user} />}
           {page === "videogen" && <VideoPromptGenerator user={user} />}
