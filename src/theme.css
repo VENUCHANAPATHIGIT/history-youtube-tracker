@@ -1385,3 +1385,56 @@ Do not replace your current theme.css: this preserves the Aurora theme you alrea
 .jira-topic-card-disclosure > summary::after { content: '＋ Expand'; color: var(--studio-accent, #48DFBD); font-size: 10px; }
 .jira-topic-card-disclosure[open] > summary::after { content: '− Collapse'; }
 .jira-topic-card-disclosure > .jira-topic-card-content { padding: 0 13px 13px; border-top: 1px solid var(--studio-border, #2C4053); }
+
+/* Upload calendar and compact tracker details */
+.tracker-detail-scroll { scrollbar-width: thin; scrollbar-color: var(--studio-border, #3D5468) transparent; }
+.tracker-detail-more { padding: 10px 4px 2px; color: var(--studio-muted, #8FA5B3); font-size: 11px; }
+.upload-calendar-list { display:flex; flex-direction:column; gap:7px; }
+.upload-calendar-row { display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid var(--studio-border); border-radius:10px; background:var(--studio-panel); min-width:0; }
+.upload-calendar-dot { width:9px; height:9px; flex:0 0 9px; border-radius:50%; background:#D9A73B; }
+.upload-calendar-dot.is-uploaded { background:#4C9A5B; }
+.upload-calendar-topic { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; border:0; background:transparent; color:var(--studio-text); text-align:left; cursor:pointer; }
+.upload-calendar-topic strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
+.upload-calendar-topic small { color:var(--studio-muted); font-size:10px; }
+.upload-calendar-action { border:1px solid var(--studio-border); border-radius:7px; background:transparent; color:var(--studio-text); padding:7px 9px; font-size:10px; cursor:pointer; white-space:nowrap; }
+.upload-calendar-action:hover { border-color:var(--studio-accent); color:var(--studio-accent); }
+@media(max-width:640px) { .upload-calendar-row { align-items:flex-start; flex-wrap:wrap; } .upload-calendar-action { margin-left:19px; } }
+
+
+/* 2D Animation Daily Planner */
+.animation-daily-planner{padding:30px 28px 48px;max-width:1600px;margin:0 auto;color:var(--studio-text)}
+.daily-planner-layout{display:grid;grid-template-columns:minmax(340px,.95fr) minmax(420px,1.05fr);gap:15px;align-items:start}
+.daily-planner-calendar,.daily-planner-day-panel{min-width:0}
+.daily-planner-hint{font-size:10px;color:var(--studio-muted)}
+.daily-planner-day{width:100%;min-width:0;text-align:left;color:var(--studio-text);font:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;gap:5px;background:transparent;border:1px solid transparent}
+.daily-planner-day.is-selected{background:color-mix(in srgb,var(--studio-accent) 12%,var(--studio-panel));border-color:var(--studio-accent)}
+.daily-planner-day-count{font-size:9px;color:var(--studio-muted);white-space:nowrap}
+.daily-planner-day-dots{display:flex;gap:3px;min-height:5px}
+.daily-planner-day-dots i{width:5px;height:5px;border-radius:50%;background:#D9A73B}
+.daily-planner-day-dots i.is-active{background:#4B9AD6}.daily-planner-day-dots i.is-done{background:#4C9A5B}
+.daily-planner-add{display:flex;flex-direction:column;gap:12px;padding:13px;border:1px solid var(--studio-border);border-radius:10px;background:var(--studio-panel);margin-bottom:13px}
+.daily-planner-add>label,.daily-planner-account-picker{display:flex;flex-direction:column;gap:6px;color:var(--studio-muted);font-size:10px;font-weight:700}
+.daily-planner-add select,.daily-planner-task-controls select,.daily-planner-task-controls input{background:var(--studio-panel-raised);color:var(--studio-text);border:1px solid var(--studio-border);border-radius:7px;padding:9px;font:inherit;font-size:11px;min-width:0}
+.daily-planner-account-picker>div{display:flex;flex-wrap:wrap;gap:8px}
+.daily-planner-account-picker label{display:flex;align-items:center;gap:6px;padding:7px 9px;border:1px solid var(--studio-border);border-radius:7px;color:var(--studio-text);font-size:11px;font-weight:500}
+.daily-planner-account-picker input{accent-color:var(--studio-accent)}
+.daily-planner-add>.command-primary{align-self:flex-start}
+.daily-planner-muted{font-size:10px;color:var(--studio-muted)}
+.daily-planner-task-list{display:flex;flex-direction:column;gap:8px}
+.daily-planner-task{padding:12px;border:1px solid var(--studio-border);border-radius:10px;background:var(--studio-panel)}
+.daily-planner-task-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.daily-planner-task-top>div{display:flex;flex-direction:column;gap:5px;min-width:0}
+.daily-planner-account-name{font-size:9px;text-transform:uppercase;letter-spacing:.08em;color:var(--studio-accent);font-weight:800}
+.daily-planner-task-title{border:0;background:transparent;color:var(--studio-text);font-size:13px;font-weight:750;text-align:left;padding:0;cursor:pointer;overflow-wrap:anywhere}
+.daily-planner-remove{border:0;background:transparent;color:var(--studio-muted);font-size:19px;cursor:pointer}
+.daily-planner-task-controls{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:11px}
+.daily-planner-task-controls select{flex:1;min-width:120px}.daily-planner-task-controls input{width:145px}
+.daily-planner-task-controls button{font-size:10px;padding:8px 10px}
+.daily-planner-history{margin-top:15px}
+.daily-planner-history-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}
+.daily-planner-history-list button{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:11px;border:1px solid var(--studio-border);border-radius:8px;background:var(--studio-panel);color:var(--studio-text);cursor:pointer}
+.daily-planner-history-list strong{font-size:12px}.daily-planner-history-list span,.daily-planner-history-list small{font-size:10px;color:var(--studio-muted)}
+.daily-planner-message{padding:10px 12px;margin-bottom:12px;border:1px solid var(--studio-border);border-radius:8px;color:var(--studio-accent);font-size:11px}
+.command-error button{float:right;border:0;background:transparent;color:inherit;cursor:pointer}
+@media(max-width:900px){.daily-planner-layout{grid-template-columns:1fr}}
+@media(max-width:640px){.animation-daily-planner{padding:20px 12px 36px}.daily-planner-task-controls input{flex:1;width:auto}.daily-planner-history-list{grid-template-columns:repeat(2,minmax(0,1fr))}}

@@ -38,7 +38,6 @@ const ANIMATION_PHASES = [
   { n: 1, label: "Script created" },
   { n: 2, label: "Speech generated" },
   { n: 3, label: "Animation generated" },
-  { n: 4, label: "Video edit" },
 ];
 const TRACKER_VARIANTS = {
   history: {
@@ -117,33 +116,22 @@ function migrateTopics(topics, keepPhases = false, isAnimation = false) {
     if (next.ytMetadataCreated === undefined) next.ytMetadataCreated = false;
     if (next.ytThumbnailCreated === undefined) next.ytThumbnailCreated = false;
     if (next.scheduleTime === undefined) next.scheduleTime = "";
-    // Migrate animation topics to the seven-step workflow. Schema 1 is the
-    // previously shipped six-step layout, so preserve its statuses while
-    // inserting the new Video edit phase before both SEO phases.
-    if (isAnimation && next.animationPhaseSchema !== 2) {
+    // Animation workflow schema 3 keeps only Script, Speech and Animation
+    // on the Animation Content board. Video-edit progress is preserved in
+    // its own field and managed on the separate Video Edit page.
+    if (isAnimation && next.animationPhaseSchema !== 3) {
       const old = next.phases || {};
-      if (next.animationPhaseSchema === 1) {
-        next.phases = {
-          1: old[1] || "pending",
-          2: old[2] || "pending",
-          3: old[3] || "pending",
-          4: "pending", // newly added Video edit phase
-          5: old[4] || "pending",
-          6: old[5] || "pending",
-          7: next.uploaded ? "done" : (old[6] || "pending"),
-        };
+      if (next.animationPhaseSchema === 2) {
+        next.videoEditStatus = next.videoEditStatus || old[4] || "pending";
+        next.phases = { 1: old[1] || "pending", 2: old[2] || "pending", 3: old[3] || "pending" };
+      } else if (next.animationPhaseSchema === 1) {
+        next.videoEditStatus = next.videoEditStatus || "pending";
+        next.phases = { 1: old[1] || "pending", 2: old[2] || "pending", 3: old[3] || "pending" };
       } else {
-        next.phases = {
-          1: old[2] || "pending", // script generation
-          2: "pending",           // speech generation is newly tracked
-          3: old[6] || "pending", // animation generated
-          4: "pending",           // video edit
-          5: "pending",           // Instagram SEO
-          6: "pending",           // YouTube SEO
-          7: next.uploaded ? "done" : "pending",
-        };
+        next.videoEditStatus = next.videoEditStatus || "pending";
+        next.phases = { 1: old[2] || "pending", 2: "pending", 3: old[6] || "pending" };
       }
-      next.animationPhaseSchema = 2;
+      next.animationPhaseSchema = 3;
     }
     // One-time remap from the old 10-phase list to the new 8-phase list, keeping progress.
     if (!isAnimation && !keepPhases && next.phaseSchema !== 2) {
@@ -381,7 +369,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
     setState((s) => ({
       ...s,
       topics: [
-        { id, name: "New Topic", accounts: [], phases: emptyPhases(), phaseSchema: 2, animationPhaseSchema: isAnimation ? 2 : undefined, source: "", claudeChat: "", startDate: "", completionDate: "", uploadedDate: "", completed: false, ytShortCreated: false, ytMetadataCreated: false, ytThumbnailCreated: false, scheduleTime: "", closed: false, uploaded: false, uploadDetails: { link: "", publishDate: "", notes: "" }, notes: "", updated: Date.now() },
+        { id, name: "New Topic", accounts: [], phases: emptyPhases(), phaseSchema: 2, animationPhaseSchema: isAnimation ? 3 : undefined, source: "", claudeChat: "", startDate: "", completionDate: "", uploadedDate: "", completed: false, ytShortCreated: false, ytMetadataCreated: false, ytThumbnailCreated: false, scheduleTime: "", closed: false, uploaded: false, uploadDetails: { link: "", publishDate: "", notes: "" }, notes: "", updated: Date.now() },
         ...s.topics,
       ],
     }));
@@ -422,7 +410,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
       accounts: [],
       phases: emptyPhases(),
       phaseSchema: 2,
-      animationPhaseSchema: isAnimation ? 2 : undefined,
+      animationPhaseSchema: isAnimation ? 3 : undefined,
       source: "",
       claudeChat: "",
       startDate: "",
@@ -1497,7 +1485,7 @@ function AnimationCommandCenter({ user, onOpenTopic, onNavigate }) {
   const todayKey = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
   const weekAgo = new Date(today); weekAgo.setDate(weekAgo.getDate() - 6);
   const weekKey = `${weekAgo.getFullYear()}-${String(weekAgo.getMonth()+1).padStart(2,"0")}-${String(weekAgo.getDate()).padStart(2,"0")}`;
-  const phaseFor = (topic) => ANIMATION_PHASES.find((phase) => (topic.phases?.[phase.n] || "pending") !== "done") || ANIMATION_PHASES[3];
+  const phaseFor = (topic) => ANIMATION_PHASES.find((phase) => (topic.phases?.[phase.n] || "pending") !== "done") || ANIMATION_PHASES[2];
   const isUploaded = (topic) => !!topic.uploaded;
   const active = topics.filter((topic) => !isUploaded(topic));
   const uploaded = topics.filter(isUploaded);
@@ -1648,7 +1636,7 @@ function AnimationProductionCalendar({ user, onOpenTopic }) {
   const activeTopics = topics.filter((topic) => !(topic.uploaded));
   const unscheduled = activeTopics.filter((topic) => !topic.completionDate);
   const scheduled = topics.filter((topic) => topic.completionDate && topic.completionDate.startsWith(monthKey));
-  const phaseFor = (topic) => ANIMATION_PHASES.find((phase) => (topic.phases?.[phase.n] || "pending") !== "done") || ANIMATION_PHASES[3];
+  const phaseFor = (topic) => ANIMATION_PHASES.find((phase) => (topic.phases?.[phase.n] || "pending") !== "done") || ANIMATION_PHASES[2];
   const dayTopics = (date) => topics.filter((topic) => topic.completionDate === keyOf(date));
   const changeMonth = (delta) => setMonth(new Date(month.getFullYear(), month.getMonth()+delta, 1));
   const dropOnDate = (event, dateKey) => { event.preventDefault(); if (draggedId) moveDate(draggedId, dateKey); };
@@ -1758,6 +1746,138 @@ function AnimationUploadCalendar({ user, onOpenTopic }) {
   </div>;
 }
 
+function VideoEditPage({ user, onOpenTopic }) {
+  const [topics, setTopics] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [savingId, setSavingId] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [error, setError] = useState("");
+  const ref = doc(db, "users", user.uid, "animationTracker", "main");
+  useEffect(() => onSnapshot(ref, snap => {
+    const data = snap.exists() ? snap.data() : {};
+    setTopics(migrateTopics(data.topics || [], true, true));
+    setLoading(false);
+  }, () => { setError("Could not load Video Edit tasks. Check Firebase connection and permissions."); setLoading(false); }), [user.uid]);
+  const updateStatus = async (topic, status) => {
+    setSavingId(topic.id); setError("");
+    try {
+      await runTransaction(db, async tx => {
+        const snap = await tx.get(ref);
+        const data = snap.exists() ? snap.data() : {};
+        const nextTopics = (data.topics || []).map(t => t.id === topic.id ? { ...t, videoEditStatus: status, updated: Date.now() } : t);
+        tx.set(ref, { ...data, topics: nextTopics });
+      });
+    } catch (e) { setError("Could not save Video Edit status. Please retry."); }
+    finally { setSavingId(""); }
+  };
+  const rows = topics.filter(t => !t.closed && t.phases?.[1] === "done" && t.phases?.[2] === "done" && t.phases?.[3] === "done")
+    .filter(t => filter === "all" || (t.videoEditStatus || "pending") === filter)
+    .sort((a,b) => (a.name || "").localeCompare(b.name || ""));
+  const counts = { pending: 0, active: 0, done: 0 };
+  topics.filter(t => !t.closed && t.phases?.[1] === "done" && t.phases?.[2] === "done" && t.phases?.[3] === "done").forEach(t => { const st=t.videoEditStatus || "pending"; counts[st === "completed" ? "done" : st] = (counts[st === "completed" ? "done" : st] || 0) + 1; });
+  if (loading) return <div className="animation-daily-planner"><div className="command-loading">Loading Video Edit tasks…</div></div>;
+  return <div className="animation-daily-planner">
+    <div className="command-heading-row"><div><div className="command-eyebrow">VIGNANIKAHUB / ANIMATION WORKSPACE</div><h1>Video Edit</h1><p>Manage editing progress separately from the 2D Animation Content production board.</p></div><div className="command-actions"><button className="command-secondary" onClick={() => onOpenTopic(null)}>Open Animation Content ↗</button></div></div>
+    {error && <div className="command-error">{error}</div>}
+    <div className="calendar-summary-row"><div className="command-metric"><span className="command-metric-label">WAITING</span><strong>{counts.pending}</strong><small>Ready for editing</small></div><div className="command-metric"><span className="command-metric-label">IN PROGRESS</span><strong>{counts.active}</strong><small>Editing started</small></div><div className="command-metric"><span className="command-metric-label">COMPLETED</span><strong>{counts.done}</strong><small>Editing finished</small></div></div>
+    <section className="command-panel" style={{marginTop:14}}><div className="command-panel-heading"><div><h2>Editing queue</h2><p>Topics appear here after script, speech and animation generation are complete.</p></div><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option><option value="pending">Waiting</option><option value="active">In progress</option><option value="done">Completed</option></select></div>
+      {rows.length ? <div className="upload-calendar-list">{rows.map(topic => <div className="upload-calendar-row" key={topic.id}><span className={`daily-task-status ${topic.videoEditStatus === "done" ? "is-completed" : topic.videoEditStatus === "active" ? "is-progress" : "is-pending"}`} /><button className="upload-calendar-topic" onClick={()=>onOpenTopic(topic.id)}><strong>{topic.name || "Untitled topic"}</strong><small>{(topic.accounts || []).length ? (topic.accounts || []).join(", ") : "No account assigned"} · Video editing</small></button><select aria-label={`Video edit status for ${topic.name}`} value={topic.videoEditStatus || "pending"} disabled={savingId===topic.id} onChange={e=>updateStatus(topic,e.target.value)}><option value="pending">Waiting</option><option value="active">In progress</option><option value="done">Completed</option></select></div>)}</div> : <div className="command-empty"><strong>No topics in this editing queue</strong><span>Complete the first three animation phases to see topics here.</span></div>}
+    </section>
+  </div>;
+}
+
+function AnimationDailyPlanner({ user, onOpenTopic }) {
+  const [topics, setTopics] = useState([]);
+  const [accounts, setAccounts] = useState([]);
+  const [plans, setPlans] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [selectedDate, setSelectedDate] = useState(() => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; });
+  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(),new Date().getMonth(),1));
+  const [topicId, setTopicId] = useState("");
+  const [accountIds, setAccountIds] = useState([]);
+  const [carryDate, setCarryDate] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const keyOf = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+  const todayKey = keyOf(new Date());
+  const ref = doc(db,"users",user.uid,"animationTracker","main");
+  useEffect(() => onSnapshot(ref,(snap)=>{
+    const data=snap.exists()?snap.data():{};
+    setTopics(migrateTopics(data.topics||[],true,true));
+    setAccounts(data.accounts||[]);
+    setPlans(data.dailyPlannerPlans||{});
+    setLoading(false); setError("");
+  },()=>{setError("Could not load daily planner data. Check Firebase connection and permissions.");setLoading(false);}),[user.uid]);
+  const dayTasks = plans[selectedDate] || [];
+  const readyTopics = topics.filter(t => t.phases?.[1] === "done" && t.phases?.[2] === "done" && ["pending","active",undefined,null].includes(t.phases?.[3]) && !t.closed);
+  const assignedAccountIds = new Set(dayTasks.map(t=>t.accountId));
+  const availableAccounts = accounts.filter(a=>!assignedAccountIds.has(a.id));
+  const completedCount = dayTasks.filter(t=>t.status==="completed").length;
+  const inProgressCount = dayTasks.filter(t=>t.status==="in-progress").length;
+  const savePlans = async (updater, successText) => {
+    setSaving(true); setError(""); setMessage("");
+    try {
+      await runTransaction(db,async tx=>{
+        const snap=await tx.get(ref);
+        const data=snap.exists()?snap.data():{};
+        const current=data.dailyPlannerPlans||{};
+        const next=updater(current,data);
+        tx.set(ref,{...data,dailyPlannerPlans:next});
+      });
+      setMessage(successText);
+      return true;
+    } catch(e) { setError(e?.message?.includes("already")?e.message:"Could not save this plan. Please try again."); return false; }
+    finally { setSaving(false); }
+  };
+  const addAssignments = async () => {
+    if(!topicId || !accountIds.length){setError("Select a topic and at least one account.");return;}
+    const chosen=topics.find(t=>t.id===topicId);
+    if(!chosen || !(chosen.phases?.[1]==="done" && chosen.phases?.[2]==="done" && ["pending","active",undefined,null].includes(chosen.phases?.[3]))){setError("This topic is no longer waiting for animation generation.");return;}
+    const saved = await savePlans(current=>{
+      const existing=current[selectedDate]||[];
+      const taken=new Set(existing.map(t=>t.accountId));
+      const conflict=accountIds.find(id=>taken.has(id));
+      if(conflict) throw new Error(`${accounts.find(a=>a.id===conflict)?.name||"This account"} already has a topic planned for ${selectedDate}.`);
+      return {...current,[selectedDate]:[...existing,...accountIds.map(accountId=>({id:`${Date.now()}-${accountId}-${Math.random().toString(36).slice(2,7)}`,topicId,accountId,status:"not-started",createdAt:Date.now(),updatedAt:Date.now()}))]};
+    },"Daily assignments added.");
+    if(saved){setTopicId("");setAccountIds([]);}
+  };
+  const updateTask = (taskId,patch) => savePlans(current=>({...current,[selectedDate]:(current[selectedDate]||[]).map(t=>t.id===taskId?{...t,...patch,updatedAt:Date.now()}:t)}),"Task updated.");
+  const removeTask = (taskId) => savePlans(current=>({...current,[selectedDate]:(current[selectedDate]||[]).filter(t=>t.id!==taskId)}),"Assignment removed.");
+  const carryTask = (task) => {
+    if(!carryDate){setError("Choose a date to carry this task forward.");return;}
+    savePlans(current=>{
+      const target=current[carryDate]||[];
+      if(target.some(t=>t.accountId===task.accountId)) throw new Error(`${accounts.find(a=>a.id===task.accountId)?.name||"This account"} already has a topic planned on ${carryDate}.`);
+      const copied={...task,id:`${Date.now()}-${task.accountId}-${Math.random().toString(36).slice(2,7)}`,status:"not-started",createdAt:Date.now(),updatedAt:Date.now(),carriedFrom:selectedDate};
+      return {...current,[carryDate]:[...target,copied]};
+    },`Carried forward to ${carryDate}.`);
+  };
+  const first=new Date(month.getFullYear(),month.getMonth(),1); const start=new Date(first); start.setDate(1-first.getDay());
+  const cells=Array.from({length:42},(_,i)=>{const d=new Date(start);d.setDate(start.getDate()+i);return d;});
+  const datesWithTasks=Object.keys(plans).filter(k=>(plans[k]||[]).length);
+  const monthTasks=datesWithTasks.filter(k=>k.startsWith(`${month.getFullYear()}-${String(month.getMonth()+1).padStart(2,"0")}`)).reduce((n,k)=>n+(plans[k]||[]).length,0);
+  const allOpen=Object.values(plans).flat().filter(t=>t.status!=="completed").length;
+  const taskName=(task)=>topics.find(t=>t.id===task.topicId)?.name||"Topic no longer available";
+  if(loading)return <div className="animation-daily-planner"><div className="command-loading">Loading daily planner…</div></div>;
+  return <div className="animation-daily-planner">
+    <div className="command-heading-row"><div><div className="command-eyebrow">VIGNANIKAHUB / ANIMATION WORKSPACE</div><h1>2D Animation Daily Planner</h1><p>Plan what you'll work on each day and distribute one topic to each account.</p></div><div className="command-actions"><button className="command-secondary" onClick={()=>onOpenTopic(null)}>Open Animation Content ↗</button><button className="command-primary" onClick={()=>{setSelectedDate(todayKey);setMonth(new Date());}}>Today</button></div></div>
+    {error&&<div className="command-error">{error}<button onClick={()=>setError("")}>×</button></div>}{message&&<div className="daily-planner-message">{message}</div>}
+    <div className="calendar-summary-row"><div className="command-metric"><span className="command-metric-label">PLANNED THIS MONTH</span><strong>{monthTasks}</strong><small>Account work assignments</small></div><div className="command-metric"><span className="command-metric-label">TODAY'S COMPLETED</span><strong>{(plans[todayKey]||[]).filter(t=>t.status==="completed").length}</strong><small>Tasks marked completed</small></div><div className="command-metric"><span className="command-metric-label">OPEN TASKS</span><strong>{allOpen}</strong><small>Across all planned dates</small></div></div>
+    <div className="daily-planner-layout">
+      <section className="command-panel daily-planner-calendar"><div className="calendar-toolbar"><div className="calendar-month-control"><button onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}>‹</button><h2>{month.toLocaleDateString(undefined,{month:"long",year:"numeric"})}</h2><button onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}>›</button></div><span className="daily-planner-hint">Select a date to view its plan</span></div><div className="calendar-weekdays">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(x=><span key={x}>{x}</span>)}</div><div className="calendar-grid">{cells.map(d=>{const k=keyOf(d);const count=(plans[k]||[]).length;return <button key={k} className={`calendar-day daily-planner-day ${d.getMonth()===month.getMonth()?"":"is-outside"} ${k===selectedDate?"is-selected":""} ${k===todayKey?"is-today":""}`} onClick={()=>{setSelectedDate(k);setCarryDate("");}}><span className="calendar-day-number">{d.getDate()}</span>{count>0&&<span className="daily-planner-day-count">{count} task{count===1?"":"s"}</span>}<span className="daily-planner-day-dots">{(plans[k]||[]).slice(0,4).map((t,i)=><i key={t.id} className={t.status==="completed"?"is-done":t.status==="in-progress"?"is-active":""}/>)}</span></button>;})}</div><div className="calendar-legend"><span>● Planned</span><span>● In progress</span><span>● Completed</span></div></section>
+      <section className="command-panel daily-planner-day-panel"><div className="command-panel-heading"><div><h2>{new Date(`${selectedDate}T12:00:00`).toLocaleDateString(undefined,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</h2><p>{dayTasks.length} account assignments · {completedCount} completed · {inProgressCount} in progress</p></div><span className="command-count">{dayTasks.length}</span></div>
+        <div className="daily-planner-add"><label>Topic waiting for animation generation<select value={topicId} onChange={e=>setTopicId(e.target.value)}><option value="">Select a topic…</option>{readyTopics.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label><div className="daily-planner-account-picker"><span>Assign account(s) — one topic per account per day</span><div>{(availableAccounts.length?availableAccounts:accounts.filter(a=>accountIds.includes(a.id))).map(a=><label key={a.id}><input type="checkbox" checked={accountIds.includes(a.id)} disabled={!accountIds.includes(a.id)&&assignedAccountIds.has(a.id)} onChange={e=>setAccountIds(old=>e.target.checked?[...old,a.id]:old.filter(x=>x!==a.id))}/>{a.name}</label>)}</div></div><button className="command-primary" disabled={saving||!topicId||!accountIds.length} onClick={addAssignments}>＋ Add to this day</button>{readyTopics.length===0&&<small className="daily-planner-muted">No topics currently meet the readiness rule (Script Created + Speech Generated complete; Animation Generated pending).</small>}</div>
+        <div className="daily-planner-task-list">{dayTasks.length?dayTasks.map(task=>{const account=accounts.find(a=>a.id===task.accountId);return <article className="daily-planner-task" key={task.id}><div className="daily-planner-task-top"><div><span className="daily-planner-account-name">{account?.name||"Account removed"}</span><button className="daily-planner-task-title" onClick={()=>onOpenTopic(task.topicId)}>{taskName(task)}</button></div><button className="daily-planner-remove" onClick={()=>removeTask(task.id)} title="Remove assignment">×</button></div><div className="daily-planner-task-controls"><select value={task.status||"not-started"} onChange={e=>updateTask(task.id,{status:e.target.value})}><option value="not-started">Not Started</option><option value="in-progress">In Progress</option><option value="completed">Completed</option></select><input type="date" value={carryDate} onChange={e=>setCarryDate(e.target.value)} aria-label="Carry forward date" min={selectedDate}/><button className="command-secondary" disabled={!carryDate||saving||task.status==="completed"} onClick={()=>carryTask(task)}>Carry forward</button></div></article>;}):<div className="command-empty"><strong>No work planned for this day</strong><span>Choose a ready topic and one or more available accounts above.</span></div>}</div>
+      </section>
+    </div>
+    <section className="command-panel daily-planner-history"><div className="command-panel-heading"><div><h2>Planning history</h2><p>All dates with planned work — select a date to review or update it.</p></div><span className="command-count">{datesWithTasks.length}</span></div><div className="daily-planner-history-list">{datesWithTasks.sort().reverse().slice(0,30).map(date=><button key={date} onClick={()=>{setSelectedDate(date);const d=new Date(`${date}T12:00:00`);setMonth(new Date(d.getFullYear(),d.getMonth(),1));}}><strong>{new Date(`${date}T12:00:00`).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"})}</strong><span>{(plans[date]||[]).length} assignments</span><small>{(plans[date]||[]).filter(t=>t.status==="completed").length} completed</small></button>)}</div></section>
+    {saving&&<div className="calendar-saving">Saving daily plan to Firebase…</div>}
+  </div>;
+}
+
 function AppIcon({ name }) {
   const paths = {
     animationCommand: (<><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>),
@@ -1780,6 +1900,8 @@ function AppIcon({ name }) {
 const HOME_APPS = [
   { id: "animationCommand", tag: "OVERVIEW", title: "Animation Command Center", desc: "See production priorities, pipeline health, and publishing progress in one place." },
   { id: "animationCalendar", tag: "PLAN", title: "Animation Production Calendar", desc: "Plan production target dates and move topics across the calendar." },
+  { id: "animationDailyPlanner", tag: "PLAN", title: "2D Animation Daily Planner", desc: "Choose daily topics, assign accounts, and track your work." },
+  { id: "videoEdit", tag: "PRODUCE", title: "Video Edit", desc: "Track video editing work separately after animation generation." },
   { id: "ledger", tag: "TRACK", title: "Production Ledger", desc: "Track topics, accounts, and pipeline phases end to end." },
   { id: "animation", tag: "TRACK", title: "Animation Channel Content", desc: "A clone of the Production Ledger for the animation channel, with its own separate topics and accounts." },
   { id: "flow", tag: "PLAN", title: "Flow Credits Planner", desc: "Split a script's scenes across your Google Flow accounts and track credits." },
@@ -1826,8 +1948,10 @@ function NavShell({ page, onNavigate, theme, onToggleTheme }) {
       { id: "activity", label: "Activity Center", glyph: "◷" },
       { id: "animationCommand", label: "Animation Command Center", glyph: "▦" },
       { id: "animationCalendar", label: "Production Calendar", glyph: "▦" },
+      { id: "animationDailyPlanner", label: "2D Animation Daily Planner", glyph: "☷" },
       { id: "ledger", label: "Production Ledger", glyph: "▤" },
       { id: "animation", label: "Animation Content", glyph: "▶" },
+      { id: "videoEdit", label: "Video Edit", glyph: "▷" },
     ]},
     { label: "PUBLISHING", items: [
       { id: "schedule", label: "Upload Schedule", glyph: "▦" },
@@ -1848,7 +1972,7 @@ function NavShell({ page, onNavigate, theme, onToggleTheme }) {
         <span /><span /><span />
       </button>
       {open && <button className="studio-nav-scrim" aria-label="Close navigation" onClick={() => setOpen(false)} />}
-      {commandOpen && <div className="quick-command-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCommandOpen(false); }}><section className="quick-command-dialog" role="dialog" aria-modal="true" aria-label="Quick command center"><div className="quick-command-head"><div><span>VIGNANIKAHUB / QUICK ACTIONS</span><h2>Command Center</h2></div><button onClick={() => setCommandOpen(false)} aria-label="Close">×</button></div><p>Jump to a workspace. Shortcut: Ctrl / ⌘ + K</p>{[{id:"animationCommand",name:"Executive Dashboard",hint:"Overview and production health"},{id:"animation",name:"Advanced Kanban Board",hint:"Manage animation workflow"},{id:"animationCalendar",name:"Production Calendar",hint:"Plan target dates"},{id:"activity",name:"Activity Center",hint:"Recent workspace changes"},{id:"animationSchedule",name:"Upload Schedule",hint:"Publishing plan"},{id:"home",name:"Workspace Home",hint:"All creator tools"}].map((item,index)=><button key={item.id} className="quick-command-item" onClick={() => { onNavigate(item.id); setCommandOpen(false); }}><span className="quick-command-index">0{index+1}</span><span><strong>{item.name}</strong><small>{item.hint}</small></span><kbd>↵</kbd></button>)}</section></div>}
+      {commandOpen && <div className="quick-command-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCommandOpen(false); }}><section className="quick-command-dialog" role="dialog" aria-modal="true" aria-label="Quick command center"><div className="quick-command-head"><div><span>VIGNANIKAHUB / QUICK ACTIONS</span><h2>Command Center</h2></div><button onClick={() => setCommandOpen(false)} aria-label="Close">×</button></div><p>Jump to a workspace. Shortcut: Ctrl / ⌘ + K</p>{[{id:"animationCommand",name:"Executive Dashboard",hint:"Overview and production health"},{id:"animation",name:"Advanced Kanban Board",hint:"Manage animation workflow"},{id:"animationCalendar",name:"Production Calendar",hint:"Plan target dates"},{id:"animationDailyPlanner",name:"2D Animation Daily Planner",hint:"Plan daily work across accounts"},{id:"videoEdit",name:"Video Edit",hint:"Manage video editing separately"},{id:"activity",name:"Activity Center",hint:"Recent workspace changes"},{id:"animationSchedule",name:"Upload Schedule",hint:"Publishing plan"},{id:"home",name:"Workspace Home",hint:"All creator tools"}].map((item,index)=><button key={item.id} className="quick-command-item" onClick={() => { onNavigate(item.id); setCommandOpen(false); }}><span className="quick-command-index">0{index+1}</span><span><strong>{item.name}</strong><small>{item.hint}</small></span><kbd>↵</kbd></button>)}</section></div>}
       <aside className={`studio-sidebar${open ? " is-open" : ""}`}>
         <div className="studio-brand">
           <img src={logoUrl} alt="Charitrika" />
@@ -1932,6 +2056,8 @@ export default function App() {
           {page === "animationCommand" && <AnimationCommandCenter user={user} onNavigate={setPage} onOpenTopic={openAnimationTopic} />}
           {page === "activity" && <ActivityCenter user={user} onOpenTopic={openAnimationTopic} />}
           {page === "animationCalendar" && <AnimationProductionCalendar user={user} onOpenTopic={(topicId) => { if (topicId) openAnimationTopic(topicId); else setPage("animation"); }} />}
+          {page === "animationDailyPlanner" && <AnimationDailyPlanner user={user} onOpenTopic={(topicId) => { if (topicId) openAnimationTopic(topicId); else setPage("animation"); }} />}
+          {page === "videoEdit" && <VideoEditPage user={user} onOpenTopic={(topicId) => { if (topicId) openAnimationTopic(topicId); else setPage("animation"); }} />}
           {page === "ledger" && <Tracker user={user} focusTopicId={focusTopicId} onFocusConsumed={() => setFocusTopicId(null)} />}
           {page === "animation" && <Tracker user={user} variant="animation" focusTopicId={focusTopicId} onFocusConsumed={() => setFocusTopicId(null)} />}
           {page === "flow" && <FlowPlanner user={user} />}
