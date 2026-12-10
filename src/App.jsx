@@ -98,6 +98,30 @@ function timeAgo(ts) {
   return `${Math.floor(hrs / 24)}d ago`;
 }
 
+// Automatically mark animation topics as uploaded once their scheduled upload
+// date (the Upload Schedule's completionDate field) is earlier than today.
+// The transaction preserves all other topic fields and records the scheduled
+// date as uploadedDate so the calendar moves the topic into Published.
+async function autoMarkPastScheduledAnimationTopics(ref) {
+  const today = new Date();
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
+  return runTransaction(db, async (transaction) => {
+    const snap = await transaction.get(ref);
+    if (!snap.exists()) return [];
+    const data = snap.data();
+    let changed = false;
+    const topics = (data.topics || []).map((topic) => {
+      const scheduledDate = topic.completionDate || "";
+      const isPastScheduledDate = !topic.uploaded && /^\d{4}-\d{2}-\d{2}$/.test(scheduledDate) && scheduledDate < todayKey;
+      if (!isPastScheduledDate) return topic;
+      changed = true;
+      return { ...topic, uploaded: true, uploadedDate: scheduledDate, updated: Date.now() };
+    });
+    if (changed) transaction.set(ref, { ...data, topics });
+    return topics;
+  });
+}
+
 // Brings older saved topics up to the current shape: single `account` -> `accounts`
 // array, and adds uploaded/uploadDetails if missing. Safe to run on already-migrated data.
 function migrateTopics(topics, keepPhases = false, isAnimation = false) {
@@ -261,6 +285,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
       const snap = await getDoc(docRef.current);
       if (snap.exists()) {
         const data = snap.data();
+        if (isAnimation) data.topics = await autoMarkPastScheduledAnimationTopics(docRef.current);
         data.topics = migrateTopics(data.topics, isAnimation, isAnimation);
         setState(data);
       } else {
@@ -277,6 +302,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
         }
         if (snap2.exists()) {
           const data2 = snap2.data();
+          if (isAnimation) data2.topics = await autoMarkPastScheduledAnimationTopics(docRef.current);
           data2.topics = migrateTopics(data2.topics, isAnimation, isAnimation);
           setState(data2);
           setSyncFlash("updated from another device");
@@ -1664,8 +1690,23 @@ function AnimationUploadCalendar({ user, onOpenTopic }) {
     const ref = doc(db, "users", user.uid, "animationTracker", "main");
     return onSnapshot(ref, (snap) => {
       const saved = snap.exists() ? snap.data() : { topics: [] };
-      setTopics(migrateTopics(saved.topics || [], true, true));
+      const currentTopics = migrateTopics(saved.topics || [], true, true);
+      setTopics(currentTopics);
       setLoading(false); setError("");
+
+      // A date assigned on the 2D Animation Upload Schedule is the planned
+      // publishing date. Once that date has passed, automatically record the
+      // topic as uploaded using the scheduled date as its actual upload date.
+      const today = new Date();
+      const todayKey = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
+      const hasPastScheduledTopics = currentTopics.some((topic) =>
+        !topic.uploaded && !!topic.completionDate && /^\d{4}-\d{2}-\d{2}$/.test(topic.completionDate) && topic.completionDate < todayKey
+      );
+      if (hasPastScheduledTopics) {
+        autoMarkPastScheduledAnimationTopics(ref).catch(() => {
+          setError("Past scheduled topics could not be marked as uploaded automatically. Check your connection and permissions.");
+        });
+      }
     }, () => { setError("Could not load the upload calendar. Check your connection and permissions."); setLoading(false); });
   }, [user.uid]);
   const persistTopicPatch = async (topicId, patch) => {
