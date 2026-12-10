@@ -1808,7 +1808,7 @@ function AnimationDailyPlanner({ user, onOpenTopic }) {
   const availableAccounts = accounts.filter(a=>!assignedAccountIds.has(a.id));
   const completedCount = dayTasks.filter(t=>t.status==="completed").length;
   const inProgressCount = dayTasks.filter(t=>t.status==="in-progress").length;
-  const savePlans = async (updater, successText) => {
+  const savePlans = async (updater, successText, topicCompletionUpdates = {}) => {
     setSaving(true); setError(""); setMessage("");
     try {
       await runTransaction(db,async tx=>{
@@ -1818,7 +1818,11 @@ function AnimationDailyPlanner({ user, onOpenTopic }) {
         const next=updater(current,data);
         // Daily Planner is the only place where a topic can be assigned to accounts.
         // Preserve legacy/manual account links, while syncing planner-managed links automatically.
-        const topicsWithSyncedAccounts=syncPlannerTopicAccounts(data.topics||[],next);
+        const topicsWithSyncedAccounts=syncPlannerTopicAccounts(data.topics||[],next).map(topic =>
+          Object.prototype.hasOwnProperty.call(topicCompletionUpdates, topic.id)
+            ? { ...topic, completed: !!topicCompletionUpdates[topic.id], updated: Date.now() }
+            : topic
+        );
         tx.set(ref,{...data,topics:topicsWithSyncedAccounts,dailyPlannerPlans:next});
       });
       setMessage(successText);
@@ -1839,7 +1843,17 @@ function AnimationDailyPlanner({ user, onOpenTopic }) {
     },"Daily assignments added.");
     if(saved){setTopicId("");setAccountIds([]);}
   };
-  const updateTask = (taskId,patch) => savePlans(current=>({...current,[selectedDate]:(current[selectedDate]||[]).map(t=>t.id===taskId?{...t,...patch,updatedAt:Date.now()}:t)}),"Task updated.");
+  const updateTask = (taskId,patch) => {
+    const task = dayTasks.find(item => item.id === taskId);
+    const topicCompletionUpdates = task && Object.prototype.hasOwnProperty.call(patch, "status")
+      ? { [task.topicId]: patch.status === "completed" }
+      : {};
+    return savePlans(
+      current=>({...current,[selectedDate]:(current[selectedDate]||[]).map(t=>t.id===taskId?{...t,...patch,updatedAt:Date.now()}:t)}),
+      patch.status === "completed" ? "Task and topic marked completed." : "Task updated.",
+      topicCompletionUpdates
+    );
+  };
   const removeTask = (taskId) => savePlans(current=>({...current,[selectedDate]:(current[selectedDate]||[]).filter(t=>t.id!==taskId)}),"Assignment removed.");
   const carryTask = (task) => {
     if(!carryDate){setError("Choose a date to carry this task forward.");return;}
