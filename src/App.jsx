@@ -220,8 +220,6 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
   const [bulkTopicMessage, setBulkTopicMessage] = useState("");
   const [selectedTopicIds, setSelectedTopicIds] = useState([]);
   const [bulkPhase, setBulkPhase] = useState("");
-  const [bulkAccount, setBulkAccount] = useState("");
-  const [bulkAccountMode, setBulkAccountMode] = useState("add");
   const [bulkTargetDate, setBulkTargetDate] = useState("");
   const [bulkUploadStatus, setBulkUploadStatus] = useState("");
   const [bulkApplyMessage, setBulkApplyMessage] = useState("");
@@ -444,7 +442,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
   const applyBulkUpdates = () => {
     const ids = new Set(selectedTopicIds);
     if (!ids.size) { setBulkApplyMessage("Select at least one topic first."); return; }
-    if (!bulkPhase && !bulkAccount && !bulkTargetDate && !bulkUploadStatus) { setBulkApplyMessage("Choose at least one update to apply."); return; }
+    if (!bulkPhase && !bulkTargetDate && !bulkUploadStatus) { setBulkApplyMessage("Choose at least one update to apply."); return; }
     const now = Date.now();
     setState((current) => ({
       ...current,
@@ -457,10 +455,6 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
           else PHASES.forEach((phase) => { nextPhases[phase.n] = phase.n < Number(bulkPhase) ? "done" : phase.n === Number(bulkPhase) ? "active" : "pending"; });
           patch.phases = nextPhases;
           if (isAnimation) patch.uploaded = bulkPhase === "done";
-        }
-        if (bulkAccount) {
-          const existing = topic.accounts || [];
-          patch.accounts = bulkAccountMode === "replace" ? [bulkAccount] : [...new Set([...existing, bulkAccount])];
         }
         if (bulkTargetDate) patch.completionDate = bulkTargetDate;
         if (bulkUploadStatus) {
@@ -479,7 +473,7 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
     }));
     setBulkApplyMessage(`Applied updates to ${ids.size} selected topic${ids.size === 1 ? "" : "s"}.`);
     setSelectedTopicIds([]);
-    setBulkPhase(""); setBulkAccount(""); setBulkTargetDate(""); setBulkUploadStatus("");
+    setBulkPhase(""); setBulkTargetDate(""); setBulkUploadStatus("");
   };
 
   const removeTopic = (id) => setState((s) => ({ ...s, topics: s.topics.filter((t) => t.id !== id) }));
@@ -494,30 +488,16 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
     setState((s) => {
       if (s.accounts.length <= 1) return s;
       const remaining = s.accounts.filter((a) => a.id !== id);
-      const fallback = remaining[0].id;
       return {
         ...s,
         accounts: remaining,
-        topics: s.topics.map((t) => {
-          const next = (t.accounts || []).filter((aid) => aid !== id);
-          return { ...t, accounts: next.length ? next : [fallback] };
-        }),
+        topics: s.topics.map((t) => ({ ...t, accounts: (t.accounts || []).filter((aid) => aid !== id), plannerAccountIds: (t.plannerAccountIds || []).filter((aid) => aid !== id) })),
       };
     });
     if (filterAccount === id) setFilterAccount("all");
   };
 
-  const toggleTopicAccount = (topicId, accountId) => {
-    setState((s) => ({
-      ...s,
-      topics: s.topics.map((t) => {
-        if (t.id !== topicId) return t;
-        const has = (t.accounts || []).includes(accountId);
-        const next = has ? t.accounts.filter((id) => id !== accountId) : [...(t.accounts || []), accountId];
-        return { ...t, accounts: next, updated: Date.now() };
-      }),
-    }));
-  };
+
 
   const exportJSON = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
@@ -952,8 +932,6 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
             <div className="bulk-manager-tools">
               <button type="button" className="bulk-manager-select" onClick={selectVisibleTopics}>{visibleTopics.length && visibleTopics.every((topic) => selectedTopicIds.includes(topic.id)) ? "Deselect visible" : "Select visible"}</button>
               <label><span>Move to phase</span><select value={bulkPhase} onChange={(e) => setBulkPhase(e.target.value)}><option value="">No change</option>{PHASES.map((phase) => <option key={phase.n} value={String(phase.n)}>{phase.n}. {phase.label}</option>)}{!isAnimation && <option value="done">All phases done</option>}</select></label>
-              <label><span>Assign channel</span><select value={bulkAccount} onChange={(e) => setBulkAccount(e.target.value)}><option value="">No change</option>{state.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label>
-              <label><span>Assignment mode</span><select value={bulkAccountMode} onChange={(e) => setBulkAccountMode(e.target.value)}><option value="add">Add channel</option><option value="replace">Replace channels</option></select></label>
               <label><span>Production target</span><input type="date" value={bulkTargetDate} onChange={(e) => setBulkTargetDate(e.target.value)} /></label>
               <label><span>Upload status</span><select value={bulkUploadStatus} onChange={(e) => setBulkUploadStatus(e.target.value)}><option value="">No change</option><option value="uploaded">Mark uploaded</option><option value="notUploaded">Mark not uploaded</option></select></label>
               <button type="button" className="bulk-manager-apply" onClick={applyBulkUpdates} disabled={!selectedTopicIds.length}>Apply to selected</button>
@@ -1114,17 +1092,9 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                 </div>
               </div>
 
-              <div style={{ marginBottom: 12 }}>
-                <div style={{ fontSize: 10, color: "#6B7D8C", marginBottom: 5 }}>ACCOUNTS — SELECT ONE OR MORE</div>
-                <div className="topic-account-scroll" style={{ maxHeight: 92, overflowY: "scroll", overscrollBehavior: "contain", background: "#14212B", border: "1px solid #3D5468", borderRadius: 5, padding: "5px 8px" }}>
-                  {state.accounts.map((a) => (
-                    <label key={a.id} style={{ display: "flex", alignItems: "center", gap: 9, minHeight: 36, fontSize: 11, color: "var(--text, #B9C3CB)", cursor: "pointer" }}>
-                      <input type="checkbox" checked={(t.accounts || []).includes(a.id)} onChange={() => toggleTopicAccount(t.id, a.id)} />
-                      <img src={accountAvatar(a)} alt="" loading="lazy" referrerPolicy="no-referrer" style={{ width: 27, height: 27, borderRadius: "50%", background: "#DCE8E5", border: "1px solid var(--border, #3D5468)" }} />
-                      <span>{a.name}</span>
-                    </label>
-                  ))}
-                </div>
+              <div className="topic-planner-account-summary" style={{ marginBottom: 12, padding: "8px 10px", borderRadius: 6, background: "var(--surface-2, #14212B)", border: "1px solid var(--border, #3D5468)" }}>
+                <div style={{ fontSize: 10, color: "#6B7D8C", marginBottom: 5 }}>PLANNER ASSIGNED ACCOUNTS</div>
+                <div style={{ fontSize: 12, color: "var(--text, #B9C3CB)" }}>{(t.accounts || []).length ? (t.accounts || []).map(accountName).join(" · ") : "No account assigned yet — assign it from 2D Animation Daily Planner."}</div>
               </div>
 
               {yesNo ? (
@@ -1271,9 +1241,8 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                   </div>
                 </section>
                 <section className="topic-drawer-section">
-                  <div className="topic-drawer-section-title">CHANNEL ACCOUNTS</div>
-                  <div className="topic-drawer-accounts">{accounts.map((account) => <label key={account.id}><input type="checkbox" checked={(topic.accounts || []).includes(account.id)} onChange={() => toggleTopicAccount(topic.id, account.id)}/><img src={accountAvatar(account)} alt="" loading="lazy" referrerPolicy="no-referrer"/><span>{account.name}</span></label>)}</div>
-                  {!(topic.accounts || []).length && <small className="topic-drawer-muted">No account assigned</small>}
+                  <div className="topic-drawer-section-title">PLANNER ASSIGNED ACCOUNTS</div>
+                  <div className="topic-drawer-muted">{(topic.accounts || []).length ? (topic.accounts || []).map((id) => accounts.find((account) => account.id === id)?.name || "Removed account").join(" · ") : "No account assigned yet. Use 2D Animation Daily Planner to assign this topic."}</div>
                 </section>
                 <section className="topic-drawer-section topic-drawer-seo-section">
                   <div className="topic-drawer-section-title">YOUTUBE SHORTS SEO</div>
@@ -1790,6 +1759,15 @@ function VideoEditPage({ user, onOpenTopic }) {
   </div>;
 }
 
+function syncPlannerTopicAccounts(topics, plans) {
+  return (topics || []).map((topic) => {
+    const previouslyManaged = topic.plannerAccountIds || [];
+    const legacy = (topic.accounts || []).filter((id) => !previouslyManaged.includes(id));
+    const planned = [...new Set(Object.values(plans || {}).flat().filter((task) => task.topicId === topic.id).map((task) => task.accountId))];
+    return { ...topic, accounts: [...new Set([...legacy, ...planned])], plannerAccountIds: planned };
+  });
+}
+
 function AnimationDailyPlanner({ user, onOpenTopic }) {
   const [topics, setTopics] = useState([]);
   const [accounts, setAccounts] = useState([]);
@@ -1809,10 +1787,20 @@ function AnimationDailyPlanner({ user, onOpenTopic }) {
   const ref = doc(db,"users",user.uid,"animationTracker","main");
   useEffect(() => onSnapshot(ref,(snap)=>{
     const data=snap.exists()?snap.data():{};
-    setTopics(migrateTopics(data.topics||[],true,true));
+    const rawTopics=data.topics||[];
+    const currentPlans=data.dailyPlannerPlans||{};
+    const syncedTopics=syncPlannerTopicAccounts(rawTopics,currentPlans);
+    setTopics(migrateTopics(syncedTopics,true,true));
     setAccounts(data.accounts||[]);
-    setPlans(data.dailyPlannerPlans||{});
+    setPlans(currentPlans);
     setLoading(false); setError("");
+    const needsSync=rawTopics.some((topic,index)=>JSON.stringify(topic.accounts||[])!==JSON.stringify(syncedTopics[index].accounts||[]) || JSON.stringify(topic.plannerAccountIds||[])!==JSON.stringify(syncedTopics[index].plannerAccountIds||[]));
+    if(needsSync) runTransaction(db,async tx=>{
+      const latest=await tx.get(ref);
+      if(!latest.exists()) return;
+      const latestData=latest.data();
+      tx.set(ref,{...latestData,topics:syncPlannerTopicAccounts(latestData.topics||[],latestData.dailyPlannerPlans||{})});
+    }).catch(()=>{});
   },()=>{setError("Could not load daily planner data. Check Firebase connection and permissions.");setLoading(false);}),[user.uid]);
   const dayTasks = plans[selectedDate] || [];
   const readyTopics = topics.filter(t => t.phases?.[1] === "done" && ["pending","active",undefined,null].includes(t.phases?.[2]) && !t.closed);
@@ -1828,7 +1816,10 @@ function AnimationDailyPlanner({ user, onOpenTopic }) {
         const data=snap.exists()?snap.data():{};
         const current=data.dailyPlannerPlans||{};
         const next=updater(current,data);
-        tx.set(ref,{...data,dailyPlannerPlans:next});
+        // Daily Planner is the only place where a topic can be assigned to accounts.
+        // Preserve legacy/manual account links, while syncing planner-managed links automatically.
+        const topicsWithSyncedAccounts=syncPlannerTopicAccounts(data.topics||[],next);
+        tx.set(ref,{...data,topics:topicsWithSyncedAccounts,dailyPlannerPlans:next});
       });
       setMessage(successText);
       return true;
