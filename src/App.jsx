@@ -36,7 +36,7 @@ const collectSearchableText = (value) => {
 // Animation Channel Content has its own six-step production workflow and separate data.
 const ANIMATION_PHASES = [
   { n: 1, label: "Script & Speech" },
-  { n: 2, label: "Animation generated" },
+  { n: 2, label: "Animation Generated" },
 ];
 const TRACKER_VARIANTS = {
   history: {
@@ -346,6 +346,8 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
   }, []);
 
   const togglePhase = (topic, n) => {
+    // Animation Generated is controlled exclusively by Daily Planner task status.
+    if (isAnimation && n === 2) return;
     const cur = topic.phases[n] || "pending";
     const isTurningOff = cur === "done";
 
@@ -1157,7 +1159,8 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
                     <React.Fragment key={p.n}>
                       <button
                         onClick={() => togglePhase(t, p.n)}
-                        title={`${p.label} — ${yesNo ? (status === "done" ? "yes" : "no") : status}`}
+                        disabled={isAnimation && p.n === 2}
+                        title={isAnimation && p.n === 2 ? "Managed by 2D Animation Daily Planner" : `${p.label} — ${yesNo ? (status === "done" ? "yes" : "no") : status}`}
                         style={{
                           width: 24, height: 24, borderRadius: "50%", flexShrink: 0,
                           border: `2px solid ${status === "pending" ? "#33475A" : phaseColor(status)}`,
@@ -1817,6 +1820,35 @@ function syncPlannerTopicAccounts(topics, plans) {
   });
 }
 
+// The Daily Planner is the source of truth for Animation Generated progress.
+// If a topic has planner tasks, reflect their combined status in phase 2:
+// Completed wins over In Progress, which wins over Not Started. Topics with
+// no remaining planner tasks keep their existing phase value.
+function syncPlannerTopicPhases(topics, plans) {
+  const tasksByTopic = new Map();
+  Object.values(plans || {}).flat().forEach((task) => {
+    if (!task?.topicId) return;
+    const statuses = tasksByTopic.get(task.topicId) || [];
+    statuses.push(task.status || "not-started");
+    tasksByTopic.set(task.topicId, statuses);
+  });
+  return (topics || []).map((topic) => {
+    const statuses = tasksByTopic.get(topic.id);
+    if (!statuses?.length) return topic;
+    const phaseStatus = statuses.includes("completed")
+      ? "done"
+      : statuses.includes("in-progress")
+        ? "active"
+        : "pending";
+    return {
+      ...topic,
+      phases: { ...(topic.phases || {}), 2: phaseStatus },
+      animationPhaseSchema: 4,
+      updated: Date.now(),
+    };
+  });
+}
+
 function AnimationDailyPlanner({ user, onOpenTopic }) {
   const [topics, setTopics] = useState([]);
   const [accounts, setAccounts] = useState([]);
@@ -1839,7 +1871,8 @@ function AnimationDailyPlanner({ user, onOpenTopic }) {
     const rawTopics=data.topics||[];
     const currentPlans=data.dailyPlannerPlans||{};
     const syncedTopics=syncPlannerTopicAccounts(rawTopics,currentPlans);
-    setTopics(migrateTopics(syncedTopics,true,true));
+    const phaseSyncedTopics=syncPlannerTopicPhases(syncedTopics,currentPlans);
+    setTopics(migrateTopics(phaseSyncedTopics,true,true));
     setAccounts(data.accounts||[]);
     setPlans(currentPlans);
     setLoading(false); setError("");
@@ -1857,7 +1890,7 @@ function AnimationDailyPlanner({ user, onOpenTopic }) {
   const availableAccounts = accounts.filter(a=>!assignedAccountIds.has(a.id));
   const completedCount = dayTasks.filter(t=>t.status==="completed").length;
   const inProgressCount = dayTasks.filter(t=>t.status==="in-progress").length;
-  const savePlans = async (updater, successText, topicCompletionUpdates = {}) => {
+  const savePlans = async (updater, successText) => {
     setSaving(true); setError(""); setMessage("");
     try {
       await runTransaction(db,async tx=>{
@@ -1867,12 +1900,9 @@ function AnimationDailyPlanner({ user, onOpenTopic }) {
         const next=updater(current,data);
         // Daily Planner is the only place where a topic can be assigned to accounts.
         // Preserve legacy/manual account links, while syncing planner-managed links automatically.
-        const topicsWithSyncedAccounts=syncPlannerTopicAccounts(data.topics||[],next).map(topic =>
-          Object.prototype.hasOwnProperty.call(topicCompletionUpdates, topic.id)
-            ? { ...topic, completed: !!topicCompletionUpdates[topic.id], updated: Date.now() }
-            : topic
-        );
-        tx.set(ref,{...data,topics:topicsWithSyncedAccounts,dailyPlannerPlans:next});
+        const topicsWithSyncedAccounts=syncPlannerTopicAccounts(data.topics||[],next);
+        const topicsWithSyncedPhases=syncPlannerTopicPhases(topicsWithSyncedAccounts,next);
+        tx.set(ref,{...data,topics:topicsWithSyncedPhases,dailyPlannerPlans:next});
       });
       setMessage(successText);
       return true;
@@ -1892,17 +1922,12 @@ function AnimationDailyPlanner({ user, onOpenTopic }) {
     },"Daily assignments added.");
     if(saved){setTopicId("");setAccountIds([]);}
   };
-  const updateTask = (taskId,patch) => {
-    const task = dayTasks.find(item => item.id === taskId);
-    const topicCompletionUpdates = task && Object.prototype.hasOwnProperty.call(patch, "status")
-      ? { [task.topicId]: patch.status === "completed" }
-      : {};
-    return savePlans(
-      current=>({...current,[selectedDate]:(current[selectedDate]||[]).map(t=>t.id===taskId?{...t,...patch,updatedAt:Date.now()}:t)}),
-      patch.status === "completed" ? "Task and topic marked completed." : "Task updated.",
-      topicCompletionUpdates
-    );
-  };
+  const updateTask = (taskId,patch) => savePlans(
+    current=>({...current,[selectedDate]:(current[selectedDate]||[]).map(t=>t.id===taskId?{...t,...patch,updatedAt:Date.now()}:t)}),
+    patch.status === "completed"
+      ? "Task completed. Animation Generated phase synced in Animation Content."
+      : "Task updated. Animation Generated phase synced in Animation Content."
+  );
   const removeTask = (taskId) => savePlans(current=>({...current,[selectedDate]:(current[selectedDate]||[]).filter(t=>t.id!==taskId)}),"Assignment removed.");
   const carryTask = async (task) => {
     const sourceDate = selectedDate;
