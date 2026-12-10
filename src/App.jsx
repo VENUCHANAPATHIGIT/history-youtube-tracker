@@ -295,18 +295,26 @@ function Tracker({ user, focusTopicId, onFocusConsumed, variant = "history" }) {
       }
       setLoaded(true);
 
-      unsub = onSnapshot(docRef.current, (snap2) => {
+      unsub = onSnapshot(docRef.current, async (snap2) => {
         if (suppressNextSnapshot.current) {
           suppressNextSnapshot.current = false;
           return;
         }
         if (snap2.exists()) {
-          const data2 = snap2.data();
-          if (isAnimation) data2.topics = await autoMarkPastScheduledAnimationTopics(docRef.current);
-          data2.topics = migrateTopics(data2.topics, isAnimation, isAnimation);
-          setState(data2);
-          setSyncFlash("updated from another device");
-          setTimeout(() => setSyncFlash(""), 2500);
+          try {
+            const data2 = snap2.data();
+            if (isAnimation) data2.topics = await autoMarkPastScheduledAnimationTopics(docRef.current);
+            data2.topics = migrateTopics(data2.topics, isAnimation, isAnimation);
+            setState(data2);
+            setSyncFlash("updated from another device");
+            setTimeout(() => setSyncFlash(""), 2500);
+          } catch (error) {
+            console.error("Could not refresh animation topics after Firestore update:", error);
+            // Keep the snapshot data visible even if the automatic date check fails.
+            const fallbackData = snap2.data();
+            fallbackData.topics = migrateTopics(fallbackData.topics, isAnimation, isAnimation);
+            setState(fallbackData);
+          }
         }
       });
     })();
