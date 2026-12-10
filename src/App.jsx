@@ -118,7 +118,7 @@ function migrateTopics(topics, keepPhases = false, isAnimation = false) {
     if (next.scheduleTime === undefined) next.scheduleTime = "";
     // Animation workflow schema 3 keeps only Script, Speech and Animation
     // on the Animation Content board. Video-edit progress is preserved in
-    // its own field and managed on the separate Video Edit page.
+    // its own field; the Video Edit page has been removed from navigation.
     if (isAnimation && next.animationPhaseSchema !== 3) {
       const old = next.phases || {};
       if (next.animationPhaseSchema === 2) {
@@ -1899,9 +1899,7 @@ function AppIcon({ name }) {
 
 const HOME_APPS = [
   { id: "animationCommand", tag: "OVERVIEW", title: "Animation Command Center", desc: "See production priorities, pipeline health, and publishing progress in one place." },
-  { id: "animationCalendar", tag: "PLAN", title: "Animation Production Calendar", desc: "Plan production target dates and move topics across the calendar." },
   { id: "animationDailyPlanner", tag: "PLAN", title: "2D Animation Daily Planner", desc: "Choose daily topics, assign accounts, and track your work." },
-  { id: "videoEdit", tag: "PRODUCE", title: "Video Edit", desc: "Track video editing work separately after animation generation." },
   { id: "ledger", tag: "TRACK", title: "Production Ledger", desc: "Track topics, accounts, and pipeline phases end to end." },
   { id: "animation", tag: "TRACK", title: "Animation Channel Content", desc: "A clone of the Production Ledger for the animation channel, with its own separate topics and accounts." },
   { id: "flow", tag: "PLAN", title: "Flow Credits Planner", desc: "Split a script's scenes across your Google Flow accounts and track credits." },
@@ -1945,13 +1943,10 @@ function NavShell({ page, onNavigate, theme, onToggleTheme }) {
   const groups = [
     { label: "WORKSPACE", items: [
       { id: "home", label: "Overview", glyph: "⌂" },
-      { id: "activity", label: "Activity Center", glyph: "◷" },
       { id: "animationCommand", label: "Animation Command Center", glyph: "▦" },
-      { id: "animationCalendar", label: "Production Calendar", glyph: "▦" },
       { id: "animationDailyPlanner", label: "2D Animation Daily Planner", glyph: "☷" },
       { id: "ledger", label: "Production Ledger", glyph: "▤" },
       { id: "animation", label: "Animation Content", glyph: "▶" },
-      { id: "videoEdit", label: "Video Edit", glyph: "▷" },
     ]},
     { label: "PUBLISHING", items: [
       { id: "schedule", label: "Upload Schedule", glyph: "▦" },
@@ -1972,7 +1967,7 @@ function NavShell({ page, onNavigate, theme, onToggleTheme }) {
         <span /><span /><span />
       </button>
       {open && <button className="studio-nav-scrim" aria-label="Close navigation" onClick={() => setOpen(false)} />}
-      {commandOpen && <div className="quick-command-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCommandOpen(false); }}><section className="quick-command-dialog" role="dialog" aria-modal="true" aria-label="Quick command center"><div className="quick-command-head"><div><span>VIGNANIKAHUB / QUICK ACTIONS</span><h2>Command Center</h2></div><button onClick={() => setCommandOpen(false)} aria-label="Close">×</button></div><p>Jump to a workspace. Shortcut: Ctrl / ⌘ + K</p>{[{id:"animationCommand",name:"Executive Dashboard",hint:"Overview and production health"},{id:"animation",name:"Advanced Kanban Board",hint:"Manage animation workflow"},{id:"animationCalendar",name:"Production Calendar",hint:"Plan target dates"},{id:"animationDailyPlanner",name:"2D Animation Daily Planner",hint:"Plan daily work across accounts"},{id:"videoEdit",name:"Video Edit",hint:"Manage video editing separately"},{id:"activity",name:"Activity Center",hint:"Recent workspace changes"},{id:"animationSchedule",name:"Upload Schedule",hint:"Publishing plan"},{id:"home",name:"Workspace Home",hint:"All creator tools"}].map((item,index)=><button key={item.id} className="quick-command-item" onClick={() => { onNavigate(item.id); setCommandOpen(false); }}><span className="quick-command-index">0{index+1}</span><span><strong>{item.name}</strong><small>{item.hint}</small></span><kbd>↵</kbd></button>)}</section></div>}
+      {commandOpen && <div className="quick-command-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCommandOpen(false); }}><section className="quick-command-dialog" role="dialog" aria-modal="true" aria-label="Quick command center"><div className="quick-command-head"><div><span>VIGNANIKAHUB / QUICK ACTIONS</span><h2>Command Center</h2></div><button onClick={() => setCommandOpen(false)} aria-label="Close">×</button></div><p>Jump to a workspace. Shortcut: Ctrl / ⌘ + K</p>{[{id:"animationCommand",name:"Executive Dashboard",hint:"Overview and production health"},{id:"animation",name:"Advanced Kanban Board",hint:"Manage animation workflow"},{id:"animationDailyPlanner",name:"2D Animation Daily Planner",hint:"Plan daily work across accounts"},{id:"animationSchedule",name:"Upload Schedule",hint:"Publishing plan"},{id:"home",name:"Workspace Home",hint:"All creator tools"}].map((item,index)=><button key={item.id} className="quick-command-item" onClick={() => { onNavigate(item.id); setCommandOpen(false); }}><span className="quick-command-index">0{index+1}</span><span><strong>{item.name}</strong><small>{item.hint}</small></span><kbd>↵</kbd></button>)}</section></div>}
       <aside className={`studio-sidebar${open ? " is-open" : ""}`}>
         <div className="studio-brand">
           <img src={logoUrl} alt="Charitrika" />
@@ -2054,10 +2049,7 @@ export default function App() {
         <div key={page} className={`page-transition studio-page-content${page.startsWith("animation") ? " animation-workspace" : ""}`}>
           {page === "home" && <HomePage onNavigate={setPage} />}
           {page === "animationCommand" && <AnimationCommandCenter user={user} onNavigate={setPage} onOpenTopic={openAnimationTopic} />}
-          {page === "activity" && <ActivityCenter user={user} onOpenTopic={openAnimationTopic} />}
-          {page === "animationCalendar" && <AnimationProductionCalendar user={user} onOpenTopic={(topicId) => { if (topicId) openAnimationTopic(topicId); else setPage("animation"); }} />}
           {page === "animationDailyPlanner" && <AnimationDailyPlanner user={user} onOpenTopic={(topicId) => { if (topicId) openAnimationTopic(topicId); else setPage("animation"); }} />}
-          {page === "videoEdit" && <VideoEditPage user={user} onOpenTopic={(topicId) => { if (topicId) openAnimationTopic(topicId); else setPage("animation"); }} />}
           {page === "ledger" && <Tracker user={user} focusTopicId={focusTopicId} onFocusConsumed={() => setFocusTopicId(null)} />}
           {page === "animation" && <Tracker user={user} variant="animation" focusTopicId={focusTopicId} onFocusConsumed={() => setFocusTopicId(null)} />}
           {page === "flow" && <FlowPlanner user={user} />}
