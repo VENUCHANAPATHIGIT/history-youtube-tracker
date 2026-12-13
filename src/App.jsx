@@ -1864,6 +1864,9 @@ function AnimationDailyPlanner({ user, onOpenTopic }) {
   const [carryDates, setCarryDates] = useState({});
   const [statusFilter, setStatusFilter] = useState("all");
   const [expandedCompletedDates, setExpandedCompletedDates] = useState({});
+  const [draggedTaskId, setDraggedTaskId] = useState(null);
+  const [dragOverDate, setDragOverDate] = useState(null);
+  const [dragOverTaskId, setDragOverTaskId] = useState(null);
   const keyOf = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
   // Preselect the next calendar day so Carry forward is immediately available
   // for unfinished tasks without requiring an extra date-picker interaction.
@@ -1937,6 +1940,72 @@ function AnimationDailyPlanner({ user, onOpenTopic }) {
       : "Task updated. Animation Generated phase synced in Animation Content."
   );
   const removeTask = (taskId) => savePlans(current=>({...current,[selectedDate]:(current[selectedDate]||[]).filter(t=>t.id!==taskId)}),"Assignment removed.");
+  // Drag a task onto another calendar day to move its assignment. The original
+  // day is cleared only after the target-day account availability is validated.
+  const moveTaskToDate = async (taskId, targetDate) => {
+    const sourceDate = selectedDate;
+    if (!taskId || !targetDate || targetDate === sourceDate) return;
+    const task = (plans[sourceDate] || []).find(item => item.id === taskId);
+    if (!task) { setError("This task is no longer on the selected date. Refresh the planner and try again."); return; }
+    const targetTasks = plans[targetDate] || [];
+    if (targetTasks.some(item => item.accountId === task.accountId)) {
+      const accountName = accounts.find(a => a.id === task.accountId)?.name || "This account";
+      setError(`${accountName} already has a task planned on ${targetDate}. Drop onto another date or carry it forward after freeing that account.`);
+      return;
+    }
+    const saved = await savePlans(current => {
+      const sourceTasks = current[sourceDate] || [];
+      const movingTask = sourceTasks.find(item => item.id === taskId);
+      if (!movingTask) throw new Error("This task is no longer present on the selected date.");
+      const destinationTasks = current[targetDate] || [];
+      if (destinationTasks.some(item => item.accountId === movingTask.accountId)) throw new Error("That account already has a task on the target date.");
+      return {
+        ...current,
+        [sourceDate]: sourceTasks.filter(item => item.id !== taskId),
+        [targetDate]: [...destinationTasks, { ...movingTask, updatedAt: Date.now(), movedFrom: sourceDate }],
+      };
+    }, `Task moved to ${targetDate}.`);
+    if (saved) { setSelectedDate(targetDate); const d = new Date(`${targetDate}T12:00:00`); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); }
+  };
+  // Dropping a task onto a different account column changes its account assignment.
+  const moveTaskToAccount = async (taskId, targetAccountId) => {
+    if (!taskId || !targetAccountId) return;
+    const sourceTask = (plans[selectedDate] || []).find(item => item.id === taskId);
+    if (!sourceTask || sourceTask.accountId === targetAccountId) return;
+    const targetAccount = accounts.find(a => a.id === targetAccountId);
+    if ((plans[selectedDate] || []).some(item => item.accountId === targetAccountId)) {
+      setError(`${targetAccount?.name || "This account"} already has a topic planned for ${selectedDate}. Move or remove that assignment first.`);
+      return;
+    }
+    await savePlans(current => {
+      const list = current[selectedDate] || [];
+      const moving = list.find(item => item.id === taskId);
+      if (!moving) throw new Error("This task is no longer on the selected date. Refresh and try again.");
+      if (list.some(item => item.accountId === targetAccountId)) throw new Error(`${targetAccount?.name || "This account"} already has a topic planned for this date.`);
+      return { ...current, [selectedDate]: list.map(item => item.id === taskId ? { ...item, accountId: targetAccountId, updatedAt: Date.now(), movedFromAccountId: moving.accountId } : item) };
+    }, `Task moved to ${targetAccount?.name || "the selected account"}.`);
+  };
+  // Drop one card onto another to reorder within an account; cross-account drops reassign it.
+  const reorderDayTasks = async (sourceTaskId, targetTaskId) => {
+    if (!sourceTaskId || !targetTaskId || sourceTaskId === targetTaskId) return;
+    const listNow = plans[selectedDate] || [];
+    const sourceNow = listNow.find(item => item.id === sourceTaskId);
+    const targetNow = listNow.find(item => item.id === targetTaskId);
+    if (sourceNow && targetNow && sourceNow.accountId !== targetNow.accountId) {
+      await moveTaskToAccount(sourceTaskId, targetNow.accountId);
+      return;
+    }
+    await savePlans(current => {
+      const list = [...(current[selectedDate] || [])];
+      const from = list.findIndex(item => item.id === sourceTaskId);
+      const to = list.findIndex(item => item.id === targetTaskId);
+      if (from < 0 || to < 0) throw new Error("A task changed while you were dragging. Refresh and try again.");
+      if (list[from].accountId !== list[to].accountId) throw new Error("Tasks can only be reordered inside the same account column.");
+      const [moved] = list.splice(from, 1);
+      list.splice(to, 0, moved);
+      return { ...current, [selectedDate]: list };
+    }, "Task order updated.");
+  };
   const carryTask = async (task) => {
     const sourceDate = selectedDate;
     const targetDate = carryDateForTask(task.id);
@@ -1978,12 +2047,26 @@ function AnimationDailyPlanner({ user, onOpenTopic }) {
     <div className="command-heading-row"><div><div className="command-eyebrow">VIGNANIKAHUB / ANIMATION WORKSPACE</div><h1>2D Animation Daily Planner</h1><p>Plan what you'll work on each day and distribute one topic to each account.</p></div><div className="command-actions"><button className="command-secondary" onClick={()=>onOpenTopic(null)}>Open Animation Content ↗</button><button className="command-primary" onClick={()=>{setSelectedDate(todayKey);setMonth(new Date());}}>Today</button></div></div>
     {error&&<div className="command-error">{error}<button onClick={()=>setError("")}>×</button></div>}{message&&<div className="daily-planner-message">{message}</div>}
     <div className="calendar-summary-row"><div className="command-metric"><span className="command-metric-label">PLANNED THIS MONTH</span><strong>{monthTasks}</strong><small>Account work assignments</small></div><div className="command-metric"><span className="command-metric-label">TODAY'S COMPLETED</span><strong>{(plans[todayKey]||[]).filter(t=>t.status==="completed").length}</strong><small>Tasks marked completed</small></div><div className="command-metric"><span className="command-metric-label">OPEN TASKS</span><strong>{allOpen}</strong><small>Across all planned dates</small></div></div>
-    <div className="daily-planner-layout">
-      <section className="command-panel daily-planner-calendar"><div className="calendar-toolbar"><div className="calendar-month-control"><button onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}>‹</button><h2>{month.toLocaleDateString(undefined,{month:"long",year:"numeric"})}</h2><button onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}>›</button></div><span className="daily-planner-hint">Select a date to view its plan</span></div><div className="calendar-weekdays">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(x=><span key={x}>{x}</span>)}</div><div className="calendar-grid">{cells.map(d=>{const k=keyOf(d);const count=(plans[k]||[]).length;return <button key={k} className={`calendar-day daily-planner-day ${d.getMonth()===month.getMonth()?"":"is-outside"} ${k===selectedDate?"is-selected":""} ${k===todayKey?"is-today":""}`} onClick={()=>setSelectedDate(k)}><span className="calendar-day-number">{d.getDate()}</span>{count>0&&<span className="daily-planner-day-count">{count} task{count===1?"":"s"}</span>}<span className="daily-planner-day-dots">{(plans[k]||[]).slice(0,4).map((t,i)=><i key={t.id} className={t.status==="completed"?"is-done":t.status==="in-progress"?"is-active":""}/>)}</span></button>;})}</div><div className="calendar-legend"><span>● Planned</span><span>● In progress</span><span>● Completed</span></div></section>
-      <section className="command-panel daily-planner-day-panel"><div className="command-panel-heading"><div><h2>{new Date(`${selectedDate}T12:00:00`).toLocaleDateString(undefined,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</h2><p>{activeDayTasks.length} active · {completedCount} completed · {inProgressCount} in progress</p></div><span className="command-count">{activeDayTasks.length}</span></div>
+    <div className="daily-planner-layout" style={{display:"grid",gridTemplateColumns:"minmax(0, 1fr)",gap:14}}>
+      <section className="command-panel daily-planner-calendar"><div className="calendar-toolbar"><div className="calendar-month-control"><button onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}>‹</button><h2>{month.toLocaleDateString(undefined,{month:"long",year:"numeric"})}</h2><button onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}>›</button></div><span className="daily-planner-hint">Select a date · Drag task cards here to move them</span></div><div className="calendar-weekdays">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(x=><span key={x}>{x}</span>)}</div><div className="calendar-grid">{cells.map(d=>{const k=keyOf(d);const count=(plans[k]||[]).length;return <button key={k} className={`calendar-day daily-planner-day ${d.getMonth()===month.getMonth()?"":"is-outside"} ${k===selectedDate?"is-selected":""} ${k===todayKey?"is-today":""}`} onClick={()=>setSelectedDate(k)} onDragOver={e=>{if(draggedTaskId){e.preventDefault();setDragOverDate(k);}}} onDragLeave={()=>setDragOverDate(current=>current===k?null:current)} onDrop={e=>{e.preventDefault();const id=e.dataTransfer.getData("text/plain")||draggedTaskId;setDragOverDate(null);setDraggedTaskId(null);moveTaskToDate(id,k);}} style={dragOverDate===k?{outline:"2px dashed var(--accent, #60a5fa)",outlineOffset:2,background:"var(--surface-2, rgba(59,130,246,.14))"}:undefined}><span className="calendar-day-number">{d.getDate()}</span>{count>0&&<span className="daily-planner-day-count">{count} task{count===1?"":"s"}</span>}<span className="daily-planner-day-dots">{(plans[k]||[]).slice(0,4).map((t,i)=><i key={t.id} className={t.status==="completed"?"is-done":t.status==="in-progress"?"is-active":""}/>)}</span></button>;})}</div><div className="calendar-legend"><span>● Planned</span><span>● In progress</span><span>● Completed</span></div></section>
+      <section className="command-panel daily-planner-day-panel" style={{minWidth:0}}>
+        <div className="command-panel-heading"><div><h2>{new Date(`${selectedDate}T12:00:00`).toLocaleDateString(undefined,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</h2><p>{activeDayTasks.length} active · {completedCount} completed · {inProgressCount} in progress · Drag cards between account columns to reassign.</p></div><span className="command-count">{activeDayTasks.length}</span></div>
         <div className="daily-planner-add"><label>Topic waiting for animation generation<select value={topicId} onChange={e=>setTopicId(e.target.value)}><option value="">Select a topic…</option>{readyTopics.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label><div className="daily-planner-account-picker"><span>Assign account(s) — one topic per account per day</span><div>{(availableAccounts.length?availableAccounts:accounts.filter(a=>accountIds.includes(a.id))).map(a=><label key={a.id}><input type="checkbox" checked={accountIds.includes(a.id)} disabled={!accountIds.includes(a.id)&&assignedAccountIds.has(a.id)} onChange={e=>setAccountIds(old=>e.target.checked?[...old,a.id]:old.filter(x=>x!==a.id))}/>{a.name}</label>)}</div></div><button className="command-primary" disabled={saving||!topicId||!accountIds.length} onClick={addAssignments}>＋ Add to this day</button>{readyTopics.length===0&&<small className="daily-planner-muted">No topics currently meet the readiness rule (Script & Speech complete; Animation Generated pending).</small>}</div>
-        <div className="daily-planner-task-list">{activeDayTasks.length?activeDayTasks.map(task=>{const account=accounts.find(a=>a.id===task.accountId);return <article className="daily-planner-task" key={task.id}><div className="daily-planner-task-top"><div><span className="daily-planner-account-name">{account?.name||"Account removed"}</span><button className="daily-planner-task-title" onClick={()=>onOpenTopic(task.topicId)}>{taskName(task)}</button></div><button className="daily-planner-remove" onClick={()=>removeTask(task.id)} title="Remove assignment">×</button></div><div className="daily-planner-task-controls"><select value={task.status||"not-started"} onChange={e=>updateTask(task.id,{status:e.target.value})}><option value="not-started">Not Started</option><option value="in-progress">In Progress</option><option value="completed">Completed</option></select><input type="date" value={carryDateForTask(task.id)} onChange={e=>setCarryDates(current=>({...current,[`${selectedDate}::${task.id}`]:e.target.value}))} aria-label={`Carry forward date for ${taskName(task)}`} min={defaultCarryDate}/><button className="command-secondary" disabled={saving||task.status==="completed"} onClick={()=>carryTask(task)}>Carry forward</button></div></article>;}):<div className="command-empty"><strong>{completedDayTasks.length?"All tasks for this day are completed":"No work planned for this day"}</strong><span>{completedDayTasks.length?"Completed topics are available in the Completed section below.":"Choose a ready topic and one or more available accounts above."}</span></div>}</div>
-        {completedDayTasks.length>0&&<section className="daily-planner-completed-tile" style={{marginTop:16,border:"1px solid var(--border, #334155)",borderRadius:14,overflow:"hidden",background:"var(--panel-subtle, rgba(148,163,184,.06))"}}><button type="button" aria-expanded={completedSectionExpanded} onClick={()=>setExpandedCompletedDates(current=>({...current,[selectedDate]:!current[selectedDate]}))} style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,padding:"14px 16px",border:0,background:"transparent",color:"var(--text, inherit)",cursor:"pointer",textAlign:"left"}}><span style={{display:"flex",alignItems:"center",gap:10}}><span aria-hidden="true" style={{fontSize:17}}>✓</span><span><strong style={{display:"block"}}>Completed</strong><small style={{display:"block",opacity:.72,marginTop:3}}>Finished topics for this day</small></span></span><span style={{display:"flex",alignItems:"center",gap:10}}><span className="command-count">{completedDayTasks.length}</span><span aria-hidden="true" style={{fontSize:18,transform:completedSectionExpanded?"rotate(180deg)":"none",transition:"transform .18s"}}>⌄</span></span></button>{completedSectionExpanded&&<div className="daily-planner-task-list" style={{padding:"0 12px 12px"}}>{completedDayTasks.map(task=>{const account=accounts.find(a=>a.id===task.accountId);return <article className="daily-planner-task" key={task.id}><div className="daily-planner-task-top"><div><span className="daily-planner-account-name">{account?.name||"Account removed"}</span><button className="daily-planner-task-title" onClick={()=>onOpenTopic(task.topicId)}>{taskName(task)}</button></div><button className="daily-planner-remove" onClick={()=>removeTask(task.id)} title="Remove assignment">×</button></div><div className="daily-planner-task-controls"><select value={task.status||"completed"} onChange={e=>updateTask(task.id,{status:e.target.value})}><option value="not-started">Not Started</option><option value="in-progress">In Progress</option><option value="completed">Completed</option></select><span style={{fontSize:12,opacity:.7,alignSelf:"center"}}>Completed</span></div></article>;})}</div>}</section>}
+        <div className="daily-planner-account-columns" style={{display:"grid",gridTemplateColumns:"repeat(6, minmax(230px, 1fr))",gap:12,overflowX:"auto",paddingBottom:10,alignItems:"start"}}>
+          {(accounts||[]).map(account=>{
+            const accountTasks=dayTasks.filter(task=>task.accountId===account.id);
+            const activeTasks=accountTasks.filter(task=>task.status!=="completed");
+            const completedTasks=accountTasks.filter(task=>task.status==="completed");
+            const completedKey=`${selectedDate}::${account.id}`;
+            const completedExpanded=!!expandedCompletedDates[completedKey];
+            return <section key={account.id} className="daily-planner-account-column" onDragOver={e=>{if(draggedTaskId){e.preventDefault();e.dataTransfer.dropEffect="move";setDragOverTaskId(`account:${account.id}`);}}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget))setDragOverTaskId(current=>current===`account:${account.id}`?null:current);}} onDrop={e=>{e.preventDefault();e.stopPropagation();const id=e.dataTransfer.getData("text/plain")||draggedTaskId;setDraggedTaskId(null);setDragOverTaskId(null);if(id)moveTaskToAccount(id,account.id);}} style={{minWidth:230,border:"1px solid var(--border, #334155)",borderRadius:12,padding:10,background:dragOverTaskId===`account:${account.id}`?"var(--surface-2, rgba(59,130,246,.12))":"var(--panel-subtle, rgba(148,163,184,.04))",outline:dragOverTaskId===`account:${account.id}`?"2px dashed var(--accent, #60a5fa)":undefined,outlineOffset:2}}>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:10}}><strong style={{fontSize:14}}>{account.name}</strong><span className="command-count">{activeTasks.length}</span></div>
+              {activeTasks.length?activeTasks.map(task=><article className="daily-planner-task" key={task.id} draggable={!saving} onDragStart={e=>{setDraggedTaskId(task.id);e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",task.id);}} onDragEnd={()=>{setDraggedTaskId(null);setDragOverDate(null);setDragOverTaskId(null);}} onDragOver={e=>{if(draggedTaskId&&draggedTaskId!==task.id){e.preventDefault();setDragOverTaskId(task.id);}}} onDragLeave={()=>setDragOverTaskId(current=>current===task.id?null:current)} onDrop={e=>{e.preventDefault();e.stopPropagation();const id=e.dataTransfer.getData("text/plain")||draggedTaskId;setDragOverTaskId(null);setDraggedTaskId(null);if(id)reorderDayTasks(id,task.id);}} style={{marginBottom:9,cursor:"grab",opacity:draggedTaskId===task.id?0.5:1,outline:dragOverTaskId===task.id?"2px dashed var(--accent, #60a5fa)":undefined,outlineOffset:2}}><div className="daily-planner-task-top"><div><span className="daily-planner-account-name"><small>Drag to reorder or another account</small></span><button className="daily-planner-task-title" onClick={()=>onOpenTopic(task.topicId)}>{taskName(task)}</button></div><button className="daily-planner-remove" onClick={()=>removeTask(task.id)} title="Remove assignment">×</button></div><div className="daily-planner-task-controls"><select value={task.status||"not-started"} onChange={e=>updateTask(task.id,{status:e.target.value})}><option value="not-started">Not Started</option><option value="in-progress">In Progress</option><option value="completed">Completed</option></select><input type="date" value={carryDateForTask(task.id)} onChange={e=>setCarryDates(current=>({...current,[`${selectedDate}::${task.id}`]:e.target.value}))} aria-label={`Carry forward date for ${taskName(task)}`} min={defaultCarryDate}/><button className="command-secondary" disabled={saving||task.status==="completed"} onClick={()=>carryTask(task)}>Carry forward</button></div></article>):<div className="command-empty" style={{padding:"18px 8px",minHeight:72}}><span>{accountTasks.length?"Completed assignment is shown below":"Drop a topic here"}</span></div>}
+              {completedTasks.length>0&&<div style={{marginTop:8,borderTop:"1px solid var(--border, #334155)",paddingTop:6}}><button type="button" aria-expanded={completedExpanded} onClick={()=>setExpandedCompletedDates(current=>({...current,[completedKey]:!current[completedKey]}))} style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"8px 4px",border:0,background:"transparent",color:"var(--text, inherit)",cursor:"pointer",textAlign:"left"}}><strong style={{fontSize:12}}>✓ Completed ({completedTasks.length})</strong><span>{completedExpanded?"⌃":"⌄"}</span></button>{completedExpanded&&completedTasks.map(task=><article className="daily-planner-task" key={task.id} style={{marginBottom:8,opacity:.86}}><button className="daily-planner-task-title" onClick={()=>onOpenTopic(task.topicId)}>{taskName(task)}</button><div className="daily-planner-task-controls"><select value={task.status||"completed"} onChange={e=>updateTask(task.id,{status:e.target.value})}><option value="not-started">Not Started</option><option value="in-progress">In progress</option><option value="completed">Completed</option></select><button className="daily-planner-remove" onClick={()=>removeTask(task.id)} title="Remove assignment">×</button></div></article>)}</div>}
+            </section>;
+          })}
+        </div>
+        {accounts.length===0&&<div className="command-empty"><strong>No accounts configured</strong><span>Add your creator accounts before planning daily assignments.</span></div>}
       </section>
     </div>
     <section className="command-panel daily-planner-history"><div className="command-panel-heading"><div><h2>Planning history</h2><p>All dates with planned work — select a date to review or update it.</p></div><span className="command-count">{datesWithTasks.length}</span></div><div className="daily-planner-history-list">{datesWithTasks.sort().reverse().slice(0,30).map(date=><button key={date} onClick={()=>{setSelectedDate(date);const d=new Date(`${date}T12:00:00`);setMonth(new Date(d.getFullYear(),d.getMonth(),1));}}><strong>{new Date(`${date}T12:00:00`).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"})}</strong><span>{(plans[date]||[]).length} assignments</span><small>{(plans[date]||[]).filter(t=>t.status==="completed").length} completed</small></button>)}</div></section>
